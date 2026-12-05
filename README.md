@@ -58,3 +58,7 @@ yahoo-finance2@<version>` and run the tests.
   endpoints through yahoo-finance2, may be delayed or missing, and is subject to
   Yahoo's terms. Use it for your own research, not as a data feed for others.
 - Nothing here is investment advice.
+
+## License
+
+MIT
