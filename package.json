@@ -6,9 +6,12 @@
     "node": "22.x"
   },
   "dependencies": {
-    "yahoo-finance2": "4.0.6"
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "yahoo-finance2": "4.0.6",
+    "zod": "4.6.7"
   },
   "scripts": {
-    "test": "node --test"
+    "test": "node --test test/*.test.js",
+    "test:live": "node --test test/live/*.live.js"
   }
 }

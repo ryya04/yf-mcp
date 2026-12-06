@@ -1,12 +1,13 @@
 import YahooFinance from "yahoo-finance2";
-import { createYahooFinanceMcpWebHandler } from "yahoo-finance2/mcp";
 import { createHandler } from "../../lib/handler.js";
+import { createMcpHandler } from "../../lib/server.js";
 
 const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
-const mcp = createYahooFinanceMcpWebHandler({
+
+// Optional Japanese fund NAV tool. Off unless FUND_NAV_SOURCE=monex (see README).
+const mcp = createMcpHandler({
   client: yahooFinance,
-  path: "/mcp",
-  allowedHosts: [], // Vercel host varies; access is gated by the secret path instead
+  fundNav: process.env.FUND_NAV_SOURCE === "monex",
 });
 
 const handle = createHandler({
