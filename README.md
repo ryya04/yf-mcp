@@ -41,11 +41,38 @@ use your server.
 In Claude, add a custom connector with the full URL above. Other MCP clients that
 support Streamable HTTP work the same way.
 
+## Japanese fund prices (optional)
+
+Yahoo Finance has no prices for most Japanese mutual funds. Set the environment
+variable `FUND_NAV_SOURCE=monex` to add a `fundNav` tool that returns a fund's latest
+基準価額 by its 協会コード (the 8-character code from the Investment Trusts Association,
+e.g. `0331418A`). It reads Monex Securities' public fund pages, so funds Monex doesn't
+sell (SBI Asset Management's own funds, for example) are not available.
+
+```json
+{ "code": "0331418A", "name": "eMAXIS Slim 全世界株式(オール・カントリー)",
+  "nav": 37156, "navPerUnit": 3.7156, "currency": "JPY", "date": "2026-12-04",
+  "change": 32, "changePercent": 0.09, "source": "monex",
+  "url": "https://fund.monex.co.jp/detail/0331418A" }
+```
+
+`nav` is yen per 10,000 units (口) and `date` is the 基準日. Up to 10 codes per call;
+a code that fails gets an `error` field instead of stopping the others.
+
+It is off by default because Monex's pages say their data is for the reader's own use
+and may not be passed on to others. Turn it on only for a server you use yourself,
+and don't republish the numbers.
+
+Monex's CDN refuses some cloud servers (GitHub Actions runners get HTTP 403 even for
+robots.txt). If yours is refused, `fundNav` returns that error for each code; it
+doesn't try to get around the block.
+
 ## Develop
 
 ```
 npm ci
-npm test
+npm test            # unit tests, no network
+npm run test:live   # fetches real Monex pages
 ```
 
 Requires Node.js 22. The dependency is pinned and `package-lock.json` is committed, so
