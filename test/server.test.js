@@ -1,0 +1,215 @@
+import { test } from "node:test";
+import YahooFinance from "yahoo-finance2";
+import assert from "node:assert/strict";
+import { quoteSummary_modules } from "yahoo-finance2/modules/quoteSummary";
+import {
+  FundamentalsTimeSeries_Modules,
+  FundamentalsTimeSeries_Types,
+} from "yahoo-finance2/modules/fundamentalsTimeSeries";
+import { createMcpHandler, toJson } from "../lib/server.js";
+import { FUNDAMENTALS_MODULES, FUNDAMENTALS_TYPES, QUOTE_SUMMARY_MODULES, getToolNames } from "../lib/tools.js";
+
+async function rpc(handler, method, params = {}) {
+  const res = await handler(
+    new Request("https://x.test/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    }),
+  );
+  assert.equal(res.status, 200);
+  return (await res.json()).result;
+}
+
+// A fake yahoo-finance2 client that records each call and returns `value`.
+function recorder(value = { ok: true }) {
+  const calls = [];
+  const client = new Proxy(
+    {},
+    {
+      get: (_target, method) => async (...args) => {
+        calls.push({ method, args });
+        return typeof value === "function" ? value(method, args) : value;
+      },
+    },
+  );
+  return { client, calls };
+}
+
+async function call(name, args, value) {
+  const { client, calls } = recorder(value);
+  const result = await rpc(createMcpHandler({ client }), "tools/call", { name, arguments: args });
+  return { result, calls };
+}
+
+test("lists the expected tools, all read-only", async () => {
+  const { tools } = await rpc(createMcpHandler({ client: {} }), "tools/list");
+  assert.deepEqual(
+    tools.map((t) => t.name),
+    [
+      "quote",
+      "search",
+      "quoteSummary",
+      "chart",
+      "historical",
+      "options",
+      "trendingSymbols",
+      "screener",
+      "recommendationsBySymbol",
+      "insights",
+      "fundamentalsTimeSeries",
+    ],
+  );
+  assert.deepEqual(tools.map((t) => t.name), getToolNames());
+  for (const t of tools) {
+    assert.equal(t.annotations.readOnlyHint, true, t.name);
+    assert.equal(t.inputSchema.properties.moduleOptions, undefined, t.name);
+    assert.equal(t.inputSchema.properties.queryOptions, undefined, t.name);
+  }
+});
+
+test("enum lists match yahoo-finance2", () => {
+  assert.deepEqual([...QUOTE_SUMMARY_MODULES].sort(), [...quoteSummary_modules].sort());
+  assert.deepEqual(FUNDAMENTALS_MODULES, FundamentalsTimeSeries_Modules);
+  assert.deepEqual(FUNDAMENTALS_TYPES, FundamentalsTimeSeries_Types);
+});
+
+test("quote takes one symbol or a list and always asks for an array", async () => {
+  let { calls } = await call("quote", { symbols: "AAPL" });
+  assert.deepEqual(calls[0], { method: "quote", args: [["AAPL"], { return: "array" }] });
+  ({ calls } = await call("quote", { symbols: ["AAPL", "7203.T"], fields: ["regularMarketPrice"] }));
+  assert.deepEqual(calls[0].args, [["AAPL", "7203.T"], { fields: ["regularMarketPrice"], return: "array" }]);
+});
+
+test("quoteSummary defaults to price and summaryDetail and drops repeats", async () => {
+  let { calls } = await call("quoteSummary", { symbol: "AAPL" });
+  assert.deepEqual(calls[0].args, ["AAPL", { modules: ["price", "summaryDetail"] }]);
+  ({ calls } = await call("quoteSummary", { symbol: "AAPL", modules: ["assetProfile", "assetProfile"] }));
+  assert.deepEqual(calls[0].args, ["AAPL", { modules: ["assetProfile"] }]);
+});
+
+test("quoteSummary rejects an unknown module before calling Yahoo", async () => {
+  const { result, calls } = await call("quoteSummary", { symbol: "AAPL", modules: ["prices"] });
+  assert.equal(result.isError, true);
+  assert.equal(calls.length, 0);
+});
+
+test("chart passes dates and interval, joins events, asks for an array", async () => {
+  const { calls } = await call("chart", {
+    symbol: "^N225",
+    period1: "2026-01-01",
+    period2: "2026-06-30",
+    interval: "1wk",
+    events: ["div", "split"],
+  });
+  assert.deepEqual(calls[0].args, [
+    "^N225",
+    { period1: "2026-01-01", period2: "2026-06-30", interval: "1wk", events: "div|split", return: "array" },
+  ]);
+});
+
+test("chart needs period1 and a real date", async () => {
+  for (const args of [{ symbol: "AAPL" }, { symbol: "AAPL", period1: "last week" }, { symbol: "AAPL", period1: "2026-02-31" }]) {
+    const { result, calls } = await call("chart", args);
+    assert.equal(result.isError, true, JSON.stringify(args));
+    assert.equal(calls.length, 0);
+  }
+});
+
+test("chart rejects an interval Yahoo doesn't have", async () => {
+  const { result } = await call("chart", { symbol: "AAPL", period1: "2026-01-01", interval: "2h" });
+  assert.equal(result.isError, true);
+});
+
+test("historical fills in its defaults, period2 included", async () => {
+  const before = Date.now();
+  const { calls } = await call("historical", { symbol: "AAPL", period1: "2026-01-01" });
+  const [symbol, { period2, ...rest }] = calls[0].args;
+  assert.equal(symbol, "AAPL");
+  assert.deepEqual(rest, { period1: "2026-01-01", interval: "1d", events: "history" });
+  assert.ok(Date.parse(period2) >= before - 1000);
+});
+
+test("historical without period2 passes yahoo-finance2's own option check", async () => {
+  // The library checks options before it fetches anything, so a client whose
+  // chart() records the call is enough to show validation passed.
+  const yf = new YahooFinance({ suppressNotices: ["yahooSurvey", "ripHistorical"] });
+  let reached = false;
+  yf.chart = async () => {
+    reached = true;
+    return { meta: {}, quotes: [], events: {} };
+  };
+  const result = await rpc(createMcpHandler({ client: yf }), "tools/call", {
+    name: "historical",
+    arguments: { symbol: "AAPL", period1: "2026-11-01" },
+  });
+  assert.equal(result.isError, undefined, result.content[0].text);
+  assert.equal(reached, true);
+});
+
+test("screener maps screen to scrIds", async () => {
+  const { calls } = await call("screener", { screen: "most_actives", count: 10 });
+  assert.deepEqual(calls[0].args, [{ count: 10, scrIds: "most_actives" }]);
+  const bad = await call("screener", { screen: "best_stocks" });
+  assert.equal(bad.result.isError, true);
+});
+
+test("trendingSymbols defaults to US and upper-cases the region", async () => {
+  let { calls } = await call("trendingSymbols", {});
+  assert.deepEqual(calls[0].args, ["US", {}]);
+  ({ calls } = await call("trendingSymbols", { region: "jp", count: 3 }));
+  assert.deepEqual(calls[0].args, ["JP", { count: 3 }]);
+});
+
+test("fundamentalsTimeSeries maps statement to module", async () => {
+  const { calls } = await call("fundamentalsTimeSeries", {
+    symbol: "AAPL",
+    statement: "cash-flow",
+    type: "annual",
+    period1: "2022-01-01",
+  });
+  assert.deepEqual(calls[0].args, ["AAPL", { type: "annual", period1: "2022-01-01", module: "cash-flow" }]);
+});
+
+test("search, options, recommendations and insights pass their arguments", async () => {
+  let { calls } = await call("search", { query: "Toyota", quotesCount: 3, newsCount: 0 });
+  assert.deepEqual(calls[0].args, ["Toyota", { quotesCount: 3, newsCount: 0 }]);
+  ({ calls } = await call("options", { symbol: "AAPL", date: "2026-12-18" }));
+  assert.deepEqual(calls[0].args, ["AAPL", { date: "2026-12-18" }]);
+  ({ calls } = await call("recommendationsBySymbol", { symbols: ["AAPL", "MSFT"] }));
+  assert.deepEqual(calls[0].args, [["AAPL", "MSFT"]]);
+  ({ calls } = await call("insights", { symbol: "AAPL" }));
+  assert.deepEqual(calls[0].args, ["AAPL", {}]);
+});
+
+test("unknown arguments are ignored, not passed to Yahoo", async () => {
+  const { calls } = await call("quote", { symbols: "AAPL", moduleOptions: { fetchOptions: { headers: {} } } });
+  assert.deepEqual(calls[0].args, [["AAPL"], { return: "array" }]);
+});
+
+test("too many symbols is an error", async () => {
+  const symbols = Array.from({ length: 51 }, (_, i) => `S${i}`);
+  const { result, calls } = await call("quote", { symbols });
+  assert.equal(result.isError, true);
+  assert.equal(calls.length, 0);
+});
+
+test("results come back as JSON, with Dates as ISO strings", async () => {
+  const when = new Date("2026-12-04T06:00:00Z");
+  const { result } = await call("quote", { symbols: "AAPL" }, [{ symbol: "AAPL", regularMarketTime: when }]);
+  assert.equal(result.isError, undefined);
+  assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "AAPL", regularMarketTime: when.toISOString() }]);
+  assert.deepEqual(result.structuredContent.result, JSON.parse(result.content[0].text));
+});
+
+test("a Yahoo error becomes a tool error, not a failed request", async () => {
+  const { result } = await call("quote", { symbols: "NOPE" }, () => {
+    throw new Error("Quote not found for symbol: NOPE");
+  });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /Quote not found/);
+});
+
+test("toJson handles Maps and BigInts", () => {
+  assert.equal(toJson({ m: new Map([["a", 1n]]) }), '{"m":{"a":"1"}}');
+});
