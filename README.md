@@ -36,10 +36,32 @@ use your server.
    curl "https://<your-project>.vercel.app/api/mcp/<MCP_SECRET>?check=AAPL"
    ```
 
+Once the repo is connected to Vercel, every push to `main` deploys to production.
+
 ## Connect it
 
 In Claude, add a custom connector with the full URL above. Other MCP clients that
 support Streamable HTTP work the same way.
+
+## Troubleshooting
+
+- **Every request returns 404.** The path doesn't match `MCP_SECRET`. Check for a
+  trailing slash (`.../<MCP_SECRET>/` doesn't match) and that the variable is set for
+  the environment you're calling. Vercel only applies a changed variable after a
+  redeploy.
+- **`?check` returns 502.** Yahoo refused or failed the request. The body says why.
+  Yahoo sometimes rate-limits cloud servers, so try again a little later.
+- **The client can't connect.** Use the full URL including `/api/mcp/`, and make sure
+  the client supports Streamable HTTP.
+
+## Security
+
+- Vercel's request logs record the path, so anyone who can see the project's logs can
+  see the secret. Keep the project to people you trust.
+- To rotate the secret, set a new `MCP_SECRET`, redeploy, and update the URL in your
+  MCP client. The old URL stops working with the redeploy.
+- Every tool is read-only, but anyone with the URL can make requests that count
+  against Yahoo's rate limits from your server's addresses.
 
 ## Develop
 
@@ -49,8 +71,12 @@ npm test
 ```
 
 Requires Node.js 22. The dependency is pinned and `package-lock.json` is committed, so
-a redeploy always builds the same code. Upgrade on purpose with `npm install
-yahoo-finance2@<version>` and run the tests.
+a redeploy always builds the same code. CI runs the tests on every push and pull
+request.
+
+Dependabot opens a pull request each week when yahoo-finance2 has a new version.
+Merge it once CI passes. To upgrade by hand, run `npm install yahoo-finance2@<version>`
+and the tests.
 
 ## Notes
 
