@@ -1,13 +1,12 @@
 import YahooFinance from "yahoo-finance2";
-import { createYahooFinanceMcpWebHandler } from "yahoo-finance2/mcp";
 import { createHandler } from "../../lib/handler.js";
+import { createMcpHandler } from "../../lib/server.js";
 
-const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey"] });
-const mcp = createYahooFinanceMcpWebHandler({
-  client: yahooFinance,
-  path: "/mcp",
-  allowedHosts: [], // Vercel host varies; access is gated by the secret path instead
-});
+// historical() is served through chart() by the library; its notice about
+// that is for library users, not for this server's logs.
+const yahooFinance = new YahooFinance({ suppressNotices: ["yahooSurvey", "ripHistorical"] });
+// Access is gated by the secret path, so no Host or Origin checks here.
+const mcp = createMcpHandler({ client: yahooFinance });
 
 const handle = createHandler({
   getSecret: () => process.env.MCP_SECRET,

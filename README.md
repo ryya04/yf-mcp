@@ -2,12 +2,30 @@
 
 A small remote [MCP](https://modelcontextprotocol.io) server that gives AI assistants
 (Claude and others) read-only access to Yahoo Finance market data. It runs as one
-Vercel Function and wraps the MCP server that ships with
-[yahoo-finance2](https://github.com/gadicc/yahoo-finance2).
+Vercel Function and uses [yahoo-finance2](https://github.com/gadicc/yahoo-finance2) to
+fetch the data.
 
-Tools: `quote`, `quoteCombine`, `search`, `quoteSummary`, `chart`, `historical`,
-`options`, `trendingSymbols`, `screener`, `recommendationsBySymbol`, `insights`,
-`fundamentalsTimeSeries`.
+## Tools
+
+Every tool takes plain, named arguments, checked before anything is sent to Yahoo.
+Dates are `YYYY-MM-DD`.
+
+| Tool | What it returns | Arguments |
+| --- | --- | --- |
+| `quote` | Latest price and market data | `symbols`, `fields` |
+| `search` | Symbols matching a name or ticker, with news | `query`, `quotesCount`, `newsCount`, `lang`, `region` |
+| `quoteSummary` | Profile, statistics, statements, holders, analyst trends | `symbol`, `modules` |
+| `chart` | Price history at any interval, with events | `symbol`, `period1`, `period2`, `interval`, `includePrePost`, `events` |
+| `historical` | Daily, weekly or monthly rows, dividends or splits | `symbol`, `period1`, `period2`, `interval`, `events` |
+| `options` | Option chain for one expiry | `symbol`, `date` |
+| `trendingSymbols` | Trending symbols in a region | `region`, `count`, `lang` |
+| `screener` | One of Yahoo's ready-made screens | `screen`, `count`, `lang`, `region` |
+| `recommendationsBySymbol` | Similar symbols | `symbols` |
+| `insights` | Outlook, valuation, reports, developments | `symbol`, `reportsCount` |
+| `fundamentalsTimeSeries` | Statement figures over time | `symbol`, `statement`, `type`, `period1`, `period2` |
+
+`symbols` takes one symbol or a list of up to 50. The tool definitions are in
+[`lib/tools.js`](lib/tools.js).
 
 ## How access works
 
