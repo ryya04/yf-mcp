@@ -28,6 +28,13 @@ test("roundNumber drops float noise but keeps whole numbers and small values", (
   assert.equal(roundNumber(NaN), NaN);
 });
 
+test("roundNumber keeps every whole digit of large values", () => {
+  assert.equal(roundNumber(15234567.89), 15234567.89);
+  assert.equal(roundNumber(140123456.7), 140123456.7);
+  assert.equal(roundNumber(-2345678.91), -2345678.91);
+  assert.equal(roundNumber(98765.4321), 98765.43);
+});
+
 test("formatDate shortens ISO strings and drops midnight", () => {
   assert.equal(formatDate(new Date("2026-11-20T14:30:00Z")), "2026-11-20T14:30:00Z");
   assert.equal(formatDate(new Date("2026-11-20T00:00:00Z")), "2026-11-20");

@@ -30,7 +30,8 @@ Dates are `YYYY-MM-DD`.
 Results are kept small, because every byte lands in the assistant's context:
 
 - Each result is sent once, as compact JSON, with empty values left out, prices
-  rounded to seven significant digits and dates as short ISO strings.
+  rounded to drop float noise (at least seven significant digits, never touching the
+  digits before the decimal point) and dates as short ISO strings.
 - `quote` and `screener` return key fields (price, change, volume, market cap,
   52-week range, P/E, dividend yield). Pass `fields` to `quote` for others.
 - `chart` and `historical` return prices as a table of `columns` and `rows`, the
