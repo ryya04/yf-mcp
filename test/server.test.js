@@ -6,7 +6,7 @@ import {
   FundamentalsTimeSeries_Modules,
   FundamentalsTimeSeries_Types,
 } from "yahoo-finance2/modules/fundamentalsTimeSeries";
-import { createMcpHandler, toJson } from "../lib/server.js";
+import { createMcpHandler, okResult } from "../lib/server.js";
 import { FUNDAMENTALS_MODULES, FUNDAMENTALS_TYPES, QUOTE_SUMMARY_MODULES, getToolNames } from "../lib/tools.js";
 
 async function rpc(handler, method, params = {}) {
@@ -101,6 +101,7 @@ test("chart passes dates and interval, joins events, asks for an array", async (
     period2: "2026-06-30",
     interval: "1wk",
     events: ["div", "split"],
+    maxRows: 10,
   });
   assert.deepEqual(calls[0].args, [
     "^N225",
@@ -208,12 +209,13 @@ test("too many symbols is an error", async () => {
   assert.equal(calls.length, 0);
 });
 
-test("results come back as JSON, with Dates as ISO strings", async () => {
+test("results come back once, as compact JSON with short dates", async () => {
   const when = new Date("2026-12-04T06:00:00Z");
   const { result } = await call("quote", { symbols: "AAPL" }, [{ symbol: "AAPL", regularMarketTime: when }]);
   assert.equal(result.isError, undefined);
-  assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "AAPL", regularMarketTime: when.toISOString() }]);
-  assert.deepEqual(result.structuredContent.result, JSON.parse(result.content[0].text));
+  assert.equal(result.structuredContent, undefined);
+  assert.equal(result.content.length, 1);
+  assert.equal(result.content[0].text, '[{"symbol":"AAPL","regularMarketTime":"2026-12-04T06:00:00Z"}]');
 });
 
 test("a Yahoo error becomes a tool error, not a failed request", async () => {
@@ -224,6 +226,6 @@ test("a Yahoo error becomes a tool error, not a failed request", async () => {
   assert.match(result.content[0].text, /Quote not found/);
 });
 
-test("toJson handles Maps and BigInts", () => {
-  assert.equal(toJson({ m: new Map([["a", 1n]]) }), '{"m":{"a":"1"}}');
+test("okResult handles Maps and BigInts", () => {
+  assert.equal(okResult({ m: new Map([["a", 1n]]) }).content[0].text, '{"m":{"a":"1"}}');
 });

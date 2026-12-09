@@ -1,0 +1,185 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import {
+  QUOTE_FIELDS,
+  clean,
+  dropMaxAge,
+  formatDate,
+  priceTable,
+  roundNumber,
+  shapeChart,
+  shapeHistorical,
+  shapeInsights,
+  shapeOptions,
+  shapeQuotes,
+  shapeScreener,
+  shapeSearch,
+} from "../lib/lean.js";
+import { createMcpHandler } from "../lib/server.js";
+
+const day = (d) => new Date(`2026-11-${String(d).padStart(2, "0")}T14:30:00Z`);
+const row = (d) => ({ date: day(d), open: 1.5, high: 2, low: 1, close: 1.75, volume: 100, adjclose: 1.75 });
+
+test("roundNumber drops float noise but keeps whole numbers and small values", () => {
+  assert.equal(roundNumber(354.3399963378906), 354.34);
+  assert.equal(roundNumber(0.006712345678), 0.006712346);
+  assert.equal(roundNumber(80692500), 80692500);
+  assert.equal(roundNumber(4_123_456_789_012), 4_123_456_789_012);
+  assert.equal(roundNumber(NaN), NaN);
+});
+
+test("roundNumber keeps every whole digit of large values", () => {
+  assert.equal(roundNumber(15234567.89), 15234567.89);
+  assert.equal(roundNumber(140123456.7), 140123456.7);
+  assert.equal(roundNumber(-2345678.91), -2345678.91);
+  assert.equal(roundNumber(98765.4321), 98765.43);
+});
+
+test("formatDate shortens ISO strings and drops midnight", () => {
+  assert.equal(formatDate(new Date("2026-11-20T14:30:00Z")), "2026-11-20T14:30:00Z");
+  assert.equal(formatDate(new Date("2026-11-20T00:00:00Z")), "2026-11-20");
+  assert.equal(formatDate(new Date("2026-11-20T14:30:00.250Z")), "2026-11-20T14:30:00.250Z");
+});
+
+test("clean drops empty values but keeps zero, false and array positions", () => {
+  assert.deepEqual(clean({ a: null, b: undefined, c: "", d: 0, e: false, f: [1, null, 2], g: { h: null } }), {
+    d: 0,
+    e: false,
+    f: [1, null, 2],
+    g: {},
+  });
+});
+
+test("shapeQuotes keeps the key fields by default", () => {
+  const q = Object.fromEntries([...QUOTE_FIELDS, "triggerable", "esgPopulated", "messageBoardId"].map((k) => [k, 1]));
+  assert.deepEqual(Object.keys(shapeQuotes([q])[0]), QUOTE_FIELDS);
+});
+
+test("shapeQuotes returns just the asked-for fields plus symbol", () => {
+  const q = { symbol: "AAPL", bookValue: 4, regularMarketPrice: 300, language: "en-US" };
+  assert.deepEqual(shapeQuotes([q], ["bookValue"]), [{ symbol: "AAPL", bookValue: 4 }]);
+});
+
+test("priceTable makes columns and rows and keeps the most recent rows", () => {
+  const t = priceTable([row(1), row(2), row(3)], 2);
+  assert.deepEqual(t.columns, ["date", "open", "high", "low", "close", "volume", "adjclose"]);
+  assert.equal(t.rows.length, 2);
+  assert.deepEqual(t.rows[0][0], day(2));
+  assert.match(t.note, /last 2 of 3 rows/);
+  assert.equal(priceTable([row(1)], 2).note, undefined);
+});
+
+test("priceTable leaves out a column with no values", () => {
+  const { adjclose, ...noAdj } = row(1);
+  assert.deepEqual(priceTable([noAdj], 5).columns, ["date", "open", "high", "low", "close", "volume"]);
+});
+
+test("shapeChart keeps a small meta, the table and events", () => {
+  const out = shapeChart(
+    {
+      meta: { symbol: "^N225", currency: "JPY", validRanges: ["1d"], tradingPeriods: [[{}]], currentTradingPeriod: {} },
+      quotes: [row(1)],
+      events: { dividends: [{ date: day(1), amount: 0.26 }], splits: [] },
+    },
+    250,
+  );
+  assert.deepEqual(out.meta, { symbol: "^N225", currency: "JPY" });
+  assert.equal(out.rows.length, 1);
+  assert.deepEqual(out.dividends, [{ date: day(1), amount: 0.26 }]);
+  assert.equal(out.splits, undefined);
+});
+
+test("shapeHistorical makes a table for prices and leaves records alone", () => {
+  assert.equal(shapeHistorical([row(1)], "history", 10).rows.length, 1);
+  const divs = [{ date: day(1), dividends: 0.26 }];
+  assert.equal(shapeHistorical(divs, "dividends", 10), divs);
+});
+
+test("shapeSearch keeps symbols and headlines only", () => {
+  const out = shapeSearch({
+    explains: [],
+    nav: [{}],
+    quotes: [{ symbol: "TM", shortname: "Toyota", quoteType: "EQUITY", exchange: "NYQ", score: 2, isYahooFinance: true }],
+    news: [{ title: "t", publisher: "p", link: "l", uuid: "u", thumbnail: { resolutions: [] } }],
+  });
+  assert.deepEqual(out, {
+    quotes: [{ symbol: "TM", shortname: "Toyota", quoteType: "EQUITY", exchange: "NYQ" }],
+    news: [{ title: "t", publisher: "p", link: "l" }],
+  });
+});
+
+test("shapeOptions trims contracts and the underlying quote", () => {
+  const contract = { contractSymbol: "AAPL1", strike: 300, lastPrice: 1, contractSize: "REGULAR", currency: "USD" };
+  const out = shapeOptions({
+    underlyingSymbol: "AAPL",
+    expirationDates: [day(5)],
+    strikes: [300],
+    quote: { regularMarketPrice: 301, currency: "USD", language: "en-US" },
+    options: [{ expirationDate: day(5), hasMiniOptions: false, calls: [contract], puts: [] }],
+  });
+  assert.deepEqual(out.quote, { regularMarketPrice: 301, currency: "USD" });
+  assert.deepEqual(out.options[0].calls, [{ contractSymbol: "AAPL1", strike: 300, lastPrice: 1 }]);
+  assert.equal(out.strikes, undefined);
+});
+
+test("shapeInsights drops HTML, images and upsells and caps lists", () => {
+  const many = (f) => Array.from({ length: 8 }, (_, i) => f(i));
+  const out = shapeInsights({
+    symbol: "AAPL",
+    upsell: { x: 1 },
+    upsellSearchDD: { y: 1 },
+    reports: many((i) => ({ id: `r${i}`, headHtml: "<p>long</p>", reportTitle: "t" })),
+    events: many((i) => ({ eventType: "e", imageUrl: "u" })),
+    sigDevs: many((i) => ({ headline: "h" })),
+    secReports: many((i) => ({ type: "10-K", title: "t", exhibits: [{}], snapshotUrl: "s" })),
+  });
+  assert.equal(out.upsell, undefined);
+  assert.equal(out.upsellSearchDD, undefined);
+  assert.equal(out.reports.length, 5);
+  assert.equal(out.reports[0].headHtml, undefined);
+  assert.equal(out.events[0].imageUrl, undefined);
+  assert.equal(out.sigDevs.length, 5);
+  assert.deepEqual(out.secReports[0], { type: "10-K", title: "t" });
+});
+
+test("shapeScreener keeps the title and key quote fields", () => {
+  const out = shapeScreener({ id: "x", title: "Most Actives", canonicalName: "MOST_ACTIVES", quotes: [{ symbol: "NVDA", esgPopulated: false }] });
+  assert.deepEqual(out, { title: "Most Actives", quotes: [{ symbol: "NVDA" }] });
+});
+
+test("dropMaxAge removes cache hints at every level", () => {
+  assert.deepEqual(dropMaxAge({ price: { maxAge: 1, regularMarketPrice: 2, nested: [{ maxAge: 3 }] } }), {
+    price: { regularMarketPrice: 2, nested: [{}] },
+  });
+});
+
+test("chart through the server returns a compact table", async () => {
+  const client = {
+    chart: async () => ({
+      meta: { symbol: "AAPL", currency: "USD" },
+      quotes: [row(1), { ...row(2), volume: null }],
+      events: {},
+    }),
+  };
+  const res = await createMcpHandler({ client })(
+    new Request("https://x.test/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "chart", arguments: { symbol: "AAPL", period1: "2026-11-01" } },
+      }),
+    }),
+  );
+  const { result } = await res.json();
+  assert.deepEqual(JSON.parse(result.content[0].text), {
+    meta: { symbol: "AAPL", currency: "USD" },
+    columns: ["date", "open", "high", "low", "close", "volume", "adjclose"],
+    rows: [
+      ["2026-11-01T14:30:00Z", 1.5, 2, 1, 1.75, 100, 1.75],
+      ["2026-11-02T14:30:00Z", 1.5, 2, 1, 1.75, null, 1.75],
+    ],
+  });
+});

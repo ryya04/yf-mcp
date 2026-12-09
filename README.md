@@ -15,8 +15,8 @@ Dates are `YYYY-MM-DD`.
 | `quote` | Latest price and market data | `symbols`, `fields` |
 | `search` | Symbols matching a name or ticker, with news | `query`, `quotesCount`, `newsCount`, `lang`, `region` |
 | `quoteSummary` | Profile, statistics, statements, holders, analyst trends | `symbol`, `modules` |
-| `chart` | Price history at any interval, with events | `symbol`, `period1`, `period2`, `interval`, `includePrePost`, `events` |
-| `historical` | Daily, weekly or monthly rows, dividends or splits | `symbol`, `period1`, `period2`, `interval`, `events` |
+| `chart` | Price history at any interval, with dividends and splits | `symbol`, `period1`, `period2`, `interval`, `includePrePost`, `events`, `maxRows` |
+| `historical` | Daily, weekly or monthly prices, dividends or splits | `symbol`, `period1`, `period2`, `interval`, `events`, `maxRows` |
 | `options` | Option chain for one expiry | `symbol`, `date` |
 | `trendingSymbols` | Trending symbols in a region | `region`, `count`, `lang` |
 | `screener` | One of Yahoo's ready-made screens | `screen`, `count`, `lang`, `region` |
@@ -26,6 +26,20 @@ Dates are `YYYY-MM-DD`.
 
 `symbols` takes one symbol or a list of up to 50. The tool definitions are in
 [`lib/tools.js`](lib/tools.js).
+
+Results are kept small, because every byte lands in the assistant's context:
+
+- Each result is sent once, as compact JSON, with empty values left out, prices
+  rounded to drop float noise (at least seven significant digits, never touching the
+  digits before the decimal point) and dates as short ISO strings.
+- `quote` and `screener` return key fields (price, change, volume, market cap,
+  52-week range, P/E, dividend yield). Pass `fields` to `quote` for others.
+- `chart` and `historical` return prices as a table of `columns` and `rows`, the
+  most recent 250 rows by default (`maxRows` up to 2,000).
+- `search`, `options` and `insights` drop Yahoo's page furniture, such as HTML
+  snippets, image links and upsells, and `insights` keeps five items per list.
+
+The shaping is in [`lib/lean.js`](lib/lean.js).
 
 ## How access works
 
