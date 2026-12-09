@@ -109,10 +109,24 @@ test("chart passes dates and interval, joins events, asks for an array", async (
 });
 
 test("chart needs period1 and a real date", async () => {
-  for (const args of [{ symbol: "AAPL" }, { symbol: "AAPL", period1: "last week" }, { symbol: "AAPL", period1: "2026-02-31" }]) {
+  for (const args of [
+    { symbol: "AAPL" },
+    { symbol: "AAPL", period1: "last week" },
+    { symbol: "AAPL", period1: "2026-02-31" },
+    { symbol: "AAPL", period1: "2026-02-31T10:00:00Z" },
+    { symbol: "AAPL", period1: "2026-01-01T99:00:00Z" },
+  ]) {
     const { result, calls } = await call("chart", args);
     assert.equal(result.isError, true, JSON.stringify(args));
     assert.equal(calls.length, 0);
+  }
+});
+
+test("chart accepts date-times with a zone", async () => {
+  for (const period1 of ["2026-01-01T10:00:00Z", "2026-01-01T10:00:00+09:00", "2024-02-29T00:00:00.000Z"]) {
+    const { result, calls } = await call("chart", { symbol: "AAPL", period1 });
+    assert.equal(result.isError, undefined, period1);
+    assert.equal(calls[0].args[1].period1, period1);
   }
 });
 
