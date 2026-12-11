@@ -2,13 +2,15 @@
 
 A small remote [MCP](https://modelcontextprotocol.io) server that gives AI assistants
 (Claude and others) read-only access to Yahoo Finance market data. It runs as one
-Vercel Function and uses [yahoo-finance2](https://github.com/gadicc/yahoo-finance2) to
-fetch the data.
+Vercel Function, uses [yahoo-finance2](https://github.com/gadicc/yahoo-finance2) to
+fetch the data and the official MCP TypeScript SDK to serve it.
 
 ## Tools
 
-Every tool takes plain, named arguments, checked before anything is sent to Yahoo.
-Dates are `YYYY-MM-DD`.
+Every tool takes plain, named arguments, checked before anything is sent to Yahoo. A
+bad argument comes back as a tool error that says what is wrong. Dates are
+`YYYY-MM-DD` (read as midnight UTC) or a full ISO 8601 date-time, and `period2`
+defaults to now.
 
 | Tool | What it returns | Arguments |
 | --- | --- | --- |
@@ -29,15 +31,17 @@ Dates are `YYYY-MM-DD`.
 
 Results are kept small, because every byte lands in the assistant's context:
 
-- Each result is sent once, as compact JSON, with empty values left out, prices
-  rounded to drop float noise (at least seven significant digits, never touching the
-  digits before the decimal point) and dates as short ISO strings.
+- Each result is sent once, as compact JSON text, with empty values left out, numbers
+  rounded to drop float noise (at least seven significant digits, and never the digits
+  before the decimal point) and dates as short ISO strings.
 - `quote` and `screener` return key fields (price, change, volume, market cap,
   52-week range, P/E, dividend yield). Pass `fields` to `quote` for others.
 - `chart` and `historical` return prices as a table of `columns` and `rows`, the
-  most recent 250 rows by default (`maxRows` up to 2,000).
-- `search`, `options` and `insights` drop Yahoo's page furniture, such as HTML
-  snippets, image links and upsells, and `insights` keeps five items per list.
+  most recent 250 rows by default (`maxRows` up to 2,000). When rows are cut, a `note`
+  says so.
+- `search`, `options`, `insights` and `quoteSummary` drop Yahoo's page furniture, such
+  as HTML snippets, image links, upsells and cache hints, and `insights` keeps five
+  items per list.
 
 The shaping is in [`lib/lean.js`](lib/lean.js).
 
@@ -102,13 +106,17 @@ npm ci
 npm test
 ```
 
-Requires Node.js 22. The dependency is pinned and `package-lock.json` is committed, so
-a redeploy always builds the same code. CI runs the tests on every push and pull
-request.
+Requires Node.js 22. The three dependencies (yahoo-finance2, the MCP SDK and zod) are
+pinned to exact versions and `package-lock.json` is committed, so a redeploy always
+builds the same code. CI runs the tests on pushes to `main` and on every pull request.
 
-Dependabot opens a pull request each week when yahoo-finance2 has a new version.
-Merge it once CI passes. To upgrade by hand, run `npm install yahoo-finance2@<version>`
-and the tests.
+Dependabot opens a pull request each week when a dependency has a new version, and
+each month for GitHub Actions. Merge it once CI passes; with Vercel connected, that
+merge deploys. To upgrade by hand, run `npm install <package>@<version>` and the tests.
+
+The `quoteSummary` module and `fundamentalsTimeSeries` lists in `lib/tools.js` are
+copied from yahoo-finance2. If an upgrade changes them, a test fails until the lists
+are updated to match.
 
 ## Notes
 
