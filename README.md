@@ -23,11 +23,11 @@ defaults to now.
 | --- | --- | --- |
 | `quote` | Latest price and market data | `symbols`, `fields` |
 | `search` | Symbols matching a name or ticker, with news | `query`, `quotesCount`, `newsCount`, `lang`, `region` |
-| `quoteSummary` | Profile, statistics, statements, holders, analyst trends | `symbol`, `modules` |
+| `quoteSummary` | Profile, statistics, earnings, holders, analyst trends | `symbol`, `modules`, `maxItems` |
 | `chart` | Price history at any interval, with dividends and splits | `symbol`, `period1`, `period2`, `interval`, `includePrePost`, `events`, `maxRows` |
 | `historical` | Daily, weekly or monthly prices, dividends or splits | `symbol`, `period1`, `period2`, `interval`, `events`, `maxRows` |
 | `options` | Option chain for one expiry | `symbol`, `date`, `type`, `strikeWindowPct`, `fields` |
-| `trendingSymbols` | Trending symbols in a region | `region`, `count`, `lang` |
+| `trendingSymbols` | Trending symbols in a region, with name and price | `region`, `count`, `lang` |
 | `screener` | One of Yahoo's ready-made screens | `screen`, `count`, `lang`, `region` |
 | `recommendationsBySymbol` | Similar symbols | `symbols` |
 | `insights` | Outlook, valuation, reports, developments | `symbol`, `reportsCount` |
@@ -49,8 +49,28 @@ Results are kept small, because every byte lands in the assistant's context:
 - `search`, `options`, `insights` and `quoteSummary` drop Yahoo's page furniture, such
   as HTML snippets, image links, upsells and cache hints, and `insights` keeps five
   items per list.
+- `quoteSummary` keeps the first 20 items of every list, such as insider transactions
+  (`maxItems` up to 500), in Yahoo's order. A `note` names the lists that were cut and
+  how long they were.
+- `trendingSymbols` returns each symbol with its name, price and percent change. This
+  costs a second request to Yahoo; if that one fails, the symbols come back alone with
+  a `note`.
 
-The shaping is in [`lib/lean.js`](lib/lean.js).
+Results also say when something is missing rather than leave it out quietly:
+
+- `quote` answers in the order asked, with an error row for each symbol that has no
+  quote, whether unknown or delisted. A quote Yahoo files under a different symbol
+  comes last.
+- The six statement history modules of `quoteSummary` are mostly empty at Yahoo, which
+  sends 0 for five income statement fields it no longer fills. Those zeros are removed,
+  and a `note` gives the `fundamentalsTimeSeries` call that has the full statements.
+- `insights` adds a `note` when Yahoo has nothing on a symbol.
+- Errors for an unknown symbol, a rate limit, a rejected session or an answer the
+  library can't read end with what to do next. A web page from Yahoo is reported as
+  one line, not passed on.
+
+The shaping is in [`lib/lean.js`](lib/lean.js), and the error text in
+[`lib/errors.js`](lib/errors.js).
 
 ## Run locally
 
@@ -182,6 +202,10 @@ merge deploys. To upgrade by hand, run `npm install <package>@<version>` and the
 The `quoteSummary` module and `fundamentalsTimeSeries` lists in `lib/tools.js` are
 copied from yahoo-finance2. If an upgrade changes them, a test fails until the lists
 are updated to match.
+
+Most tests use a fake client. `test/real-client.test.js` runs the real yahoo-finance2
+over a fake network instead, because the error hints in `lib/errors.js` depend on the
+library's own wording. An upgrade that rewords its errors fails those tests.
 
 ## Notes
 

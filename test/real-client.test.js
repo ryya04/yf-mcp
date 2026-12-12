@@ -1,0 +1,156 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import YahooFinance from "yahoo-finance2";
+import { ExtendedCookieJar } from "yahoo-finance2/lib/cookieJar";
+import { createMcpHandler } from "../lib/server.js";
+
+// The other tests use a fake client. These run the real yahoo-finance2 over a
+// fake network, so its own result checks and error messages are in play.
+
+const json = (body, init) => Response.json(body, init);
+const quoteRow = (symbol, extra = {}) => ({
+  symbol,
+  language: "en-US",
+  region: "US",
+  quoteType: "EQUITY",
+  triggerable: true,
+  marketState: "CLOSED",
+  tradeable: false,
+  exchange: "NMS",
+  fullExchangeName: "NasdaqGS",
+  market: "us_market",
+  sourceInterval: 15,
+  exchangeDataDelayedBy: 0,
+  exchangeTimezoneName: "America/New_York",
+  exchangeTimezoneShortName: "EST",
+  gmtOffSetMilliseconds: -18000000,
+  esgPopulated: false,
+  priceHint: 2,
+  regularMarketPrice: 5,
+  ...extra,
+});
+const quotes = (rows) => json({ quoteResponse: { result: rows, error: null } });
+
+// `routes` maps a URL pattern to a response. Cookie and crumb requests
+// succeed unless a route says otherwise. Each call gets its own cookie jar,
+// because the library keeps its session in the jar and shares one by default.
+async function callTool(name, args, routes) {
+  const fetch = async (url) => {
+    for (const [pattern, respond] of routes) if (pattern.test(String(url))) return respond();
+    if (/getcrumb/.test(String(url))) return new Response("crumb");
+    return new Response("{}", { headers: { "set-cookie": "A3=d; Domain=.yahoo.com; Path=/" } });
+  };
+  const logger = { info() {}, warn() {}, error() {}, debug() {}, dir() {} };
+  const client = new YahooFinance({ fetch, logger, cookieJar: new ExtendedCookieJar(), suppressNotices: ["yahooSurvey"] });
+  const res = await createMcpHandler({ client })(
+    new Request("https://x.test/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    }),
+  );
+  const { result } = await res.json();
+  return { isError: result.isError === true, text: result.content[0].text };
+}
+
+test("real client: quote marks the symbol Yahoo left out", async () => {
+  const { isError, text } = await callTool("quote", { symbols: "nope,AAPL" }, [
+    [/v7\/finance\/quote/, () => quotes([quoteRow("AAPL")])],
+  ]);
+  assert.equal(isError, false, text);
+  const rows = JSON.parse(text);
+  assert.deepEqual(rows[0], { symbol: "nope", error: "No quote: unknown or delisted symbol. Check it with search." });
+  assert.equal(rows[1].symbol, "AAPL");
+  assert.equal(rows[1].regularMarketPrice, 5);
+  assert.equal(rows.length, 2);
+});
+
+test("real client: a delisted symbol gets the same row", async () => {
+  const { text } = await callTool("quote", { symbols: "GONE" }, [
+    [/v7\/finance\/quote/, () => quotes([{ symbol: "GONE", quoteType: "NONE" }])],
+  ]);
+  assert.deepEqual(JSON.parse(text), [{ symbol: "GONE", error: "No quote: unknown or delisted symbol. Check it with search." }]);
+});
+
+test("real client: a 429 from Yahoo gets the rate-limit hint", async () => {
+  const limited = () => new Response("Too Many Requests\r\n", { status: 429, statusText: "Too Many Requests" });
+  let { isError, text } = await callTool("quote", { symbols: "AAPL" }, [[/v7\/finance\/quote/, limited]]);
+  assert.equal(isError, true);
+  assert.match(text, /^HTTPError: Too Many Requests\. Yahoo is rate-limiting this server\./);
+  // The crumb request fails first when the limit is already on.
+  ({ isError, text } = await callTool("quote", { symbols: "AAPL" }, [[/getcrumb/, limited]]));
+  assert.equal(isError, true);
+  assert.match(text, /Yahoo is rate-limiting this server\./);
+});
+
+test("real client: an unknown symbol in quoteSummary points to search", async () => {
+  const body = { quoteSummary: { result: null, error: { code: "Not Found", description: "Quote not found for symbol: NOPE" } } };
+  const { isError, text } = await callTool("quoteSummary", { symbol: "NOPE" }, [
+    [/quoteSummary/, () => json(body, { status: 404 })],
+  ]);
+  assert.equal(isError, true);
+  assert.equal(text, "Error: Quote not found for symbol: NOPE. Check the symbol with search.");
+});
+
+test("real client: a missing endpoint does not blame the symbol", async () => {
+  const { isError, text } = await callTool("quoteSummary", { symbol: "AAPL" }, [
+    [/quoteSummary/, () => new Response("<html><body>404 Not Found</body></html>", { status: 404 })],
+  ]);
+  assert.equal(isError, true);
+  assert.match(text, /^HTTPError: Yahoo answered with a web page instead of data \(HTTP 404\)\. Yahoo is not serving data/);
+  assert.doesNotMatch(text, /symbol|</);
+});
+
+test("real client: a web page sent with status 200 is not passed on", async () => {
+  const { isError, text } = await callTool("quoteSummary", { symbol: "AAPL" }, [
+    [/quoteSummary/, () => new Response("<!DOCTYPE html><html><body>We'll be right back</body></html>")],
+  ]);
+  assert.equal(isError, true);
+  assert.match(text, /^Error: Yahoo answered with a web page instead of data\. Yahoo is not serving data/);
+  assert.doesNotMatch(text, /</);
+});
+
+test("real client: a rejected session says so", async () => {
+  const body = { quoteSummary: { result: null, error: { code: "Unauthorized", description: "Invalid Crumb" } } };
+  const { isError, text } = await callTool("quoteSummary", { symbol: "AAPL" }, [
+    [/quoteSummary/, () => json(body, { status: 401 })],
+  ]);
+  assert.equal(isError, true);
+  assert.match(text, /^Error: Invalid Crumb\. Yahoo rejected this server's session\./);
+});
+
+test("real client: a rate limit on the trending lookup does not invite a retry", async () => {
+  const trending = { finance: { result: [{ count: 1, quotes: [{ symbol: "AAPL" }], jobTimestamp: 1, startInterval: 1 }], error: null } };
+  const { isError, text } = await callTool("trendingSymbols", {}, [
+    [/trending/, () => json(trending)],
+    [/v7\/finance\/quote/, () => new Response("Too Many Requests", { status: 429 })],
+  ]);
+  assert.equal(isError, false, text);
+  assert.deepEqual(JSON.parse(text), {
+    quotes: [{ symbol: "AAPL" }],
+    note: "Yahoo is rate-limiting this server, so names and prices were skipped. Don't call quote for them right away.",
+  });
+});
+
+test("real client: insights for an unknown symbol gets the note", async () => {
+  const { isError, text } = await callTool("insights", { symbol: "NOPE" }, [
+    [/insights/, () => json({ finance: { result: { symbol: "NOPE", sigDevs: [] }, error: null } })],
+  ]);
+  assert.equal(isError, false, text);
+  assert.match(JSON.parse(text).note, /no insights/);
+});
+
+test("real client: trendingSymbols keeps names when one row is of an unknown kind", async () => {
+  const trending = { finance: { result: [{ count: 2, quotes: [{ symbol: "AAPL" }, { symbol: "ODD" }], jobTimestamp: 1, startInterval: 1 }], error: null } };
+  const { isError, text } = await callTool("trendingSymbols", {}, [
+    [/trending/, () => json(trending)],
+    [/v7\/finance\/quote/, () => quotes([quoteRow("AAPL", { shortName: "Apple" }), { symbol: "ODD", quoteType: "NEWKIND", shortName: "Odd" }])],
+  ]);
+  assert.equal(isError, false, text);
+  assert.deepEqual(JSON.parse(text), {
+    quotes: [
+      { symbol: "AAPL", shortName: "Apple", quoteType: "EQUITY", regularMarketPrice: 5 },
+      { symbol: "ODD", shortName: "Odd", quoteType: "NEWKIND" },
+    ],
+  });
+});

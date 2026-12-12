@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   QUOTE_FIELDS,
+  STATEMENT_MODULES,
   clean,
   dropMaxAge,
   formatDate,
@@ -11,9 +12,11 @@ import {
   shapeHistorical,
   shapeInsights,
   shapeOptions,
+  shapeQuoteSummary,
   shapeQuotes,
   shapeScreener,
   shapeSearch,
+  shapeTrending,
 } from "../lib/lean.js";
 import { createMcpHandler } from "../lib/server.js";
 
@@ -58,6 +61,12 @@ test("shapeQuotes keeps the key fields by default", () => {
 test("shapeQuotes returns just the asked-for fields plus symbol", () => {
   const q = { symbol: "AAPL", bookValue: 4, regularMarketPrice: 300, language: "en-US" };
   assert.deepEqual(shapeQuotes([q], ["bookValue"]), [{ symbol: "AAPL", bookValue: 4 }]);
+});
+
+test("shapeQuotes copes with no result at all", () => {
+  assert.deepEqual(shapeQuotes(undefined), []);
+  assert.deepEqual(shapeQuotes(null, undefined, ["X"]), [{ symbol: "X", error: "No quote: unknown or delisted symbol. Check it with search." }]);
+  assert.deepEqual(shapeQuotes({ symbol: "X", bookValue: 1 }, ["bookValue"]), [{ symbol: "X", bookValue: 1 }]);
 });
 
 test("priceTable makes columns and rows and keeps the most recent rows", () => {
@@ -243,4 +252,97 @@ test("chart through the server returns a compact table", async () => {
       ["2026-11-02T14:30:00Z", 1.5, 2, 1, 1.75, null, 1.75],
     ],
   });
+});
+
+const thisYear = new Date().getUTCFullYear();
+
+test("shapeQuoteSummary removes only the zeros Yahoo no longer fills, and gives the next call", () => {
+  const out = shapeQuoteSummary(
+    {
+      incomeStatementHistory: {
+        maxAge: 86400,
+        incomeStatementHistory: [
+          {
+            maxAge: 1,
+            endDate: day(1),
+            totalRevenue: 0,
+            netIncome: 0,
+            costOfRevenue: 0,
+            totalOperatingExpenses: 0,
+            ebit: 0,
+            incomeTaxExpense: 0,
+            grossProfit: 7,
+          },
+        ],
+      },
+      financialData: { maxAge: 86400, totalDebt: 0, ebit: 0, currentPrice: 5 },
+    },
+    { symbol: 'A"B' },
+  );
+  assert.deepEqual(out.incomeStatementHistory, {
+    incomeStatementHistory: [{ endDate: day(1), totalRevenue: 0, netIncome: 0, grossProfit: 7 }],
+  });
+  assert.deepEqual(out.financialData, { totalDebt: 0, ebit: 0, currentPrice: 5 });
+  assert.equal(
+    out.note,
+    "incomeStatementHistory: mostly empty at Yahoo. Fields it no longer fills came back as 0 and were removed. " +
+      `For full statements call fundamentalsTimeSeries with symbol "A\\"B", statement "financials", type "annual" and a period1 such as "${thisYear - 4}-01-01".`,
+  );
+  assert.equal(shapeQuoteSummary({ price: { maxAge: 1, regularMarketPrice: 0 } }).note, undefined);
+});
+
+test("shapeQuoteSummary notes every statement module, and mentions zeros only when it removed some", () => {
+  for (const [module, [statement, type]] of Object.entries(STATEMENT_MODULES)) {
+    const out = shapeQuoteSummary({ [module]: { rows: [{ ebit: 0, a: null, b: false, c: "" }] } });
+    assert.deepEqual(out[module], { rows: [{ a: null, b: false, c: "" }] }, module);
+    assert.match(out.note, new RegExp(`^${module}: .* were removed.* with statement "${statement}", type "${type}" and `), module);
+    assert.doesNotMatch(out.note, /symbol/);
+  }
+});
+
+test("shapeQuoteSummary pairs each statement with its type when several are asked for", () => {
+  const { note } = shapeQuoteSummary(
+    {
+      cashflowStatementHistoryQuarterly: { cashflowStatements: [{ netIncome: 0 }] },
+      balanceSheetHistoryQuarterly: { balanceSheetStatements: [{ endDate: day(1) }] },
+      insiderHolders: { holders: [1, 2, 3] },
+    },
+    { symbol: "AAPL", maxItems: 2 },
+  );
+  assert.equal(
+    note,
+    "balanceSheetHistoryQuarterly, cashflowStatementHistoryQuarterly: mostly empty at Yahoo. " +
+      `For full statements call fundamentalsTimeSeries once for each, with symbol "AAPL", a period1 such as "${thisYear - 2}-01-01" and: ` +
+      'statement "balance-sheet", type "quarterly"; statement "cash-flow", type "quarterly". ' +
+      "Lists cut to maxItems (2); full lengths: insiderHolders.holders (3). Raise maxItems (up to 500) for more.",
+  );
+  const mixed = shapeQuoteSummary({ incomeStatementHistory: {}, balanceSheetHistoryQuarterly: {} }).note;
+  assert.match(mixed, new RegExp(`"${thisYear - 4}-01-01" and: statement "balance-sheet", type "quarterly"; statement "financials", type "annual"\\.$`));
+});
+
+test("shapeQuoteSummary cuts long lists and names each once", () => {
+  const transactions = Array.from({ length: 30 }, (_, i) => ({ shares: i }));
+  const filings = [24, 22, 23].map((n) => ({ exhibits: Array.from({ length: n }, () => ({})) }));
+  const out = shapeQuoteSummary(
+    { insiderTransactions: { transactions }, secFilings: { filings }, earningsTrend: { trend: [{ period: "0q" }] } },
+    { maxItems: 20 },
+  );
+  assert.equal(out.insiderTransactions.transactions.length, 20);
+  assert.equal(out.insiderTransactions.transactions[0].shares, 0);
+  assert.deepEqual(out.secFilings.filings.map((f) => f.exhibits.length), [20, 20, 20]);
+  assert.equal(out.earningsTrend.trend.length, 1);
+  assert.equal(
+    out.note,
+    "Lists cut to maxItems (20); full lengths: insiderTransactions.transactions (30), secFilings.filings[].exhibits (up to 24). Raise maxItems (up to 500) for more.",
+  );
+  const most = shapeQuoteSummary({ m: { list: Array.from({ length: 501 }, () => 1) } }, { maxItems: 500 });
+  assert.match(most.note, /m\.list \(501\)\. 500 is the most\.$/);
+  assert.equal(shapeQuoteSummary({ m: { list: Array.from({ length: 21 }, () => 1) } }).note, undefined);
+  assert.equal(transactions.length, 30);
+});
+
+test("the shaping functions cope with a null row", () => {
+  assert.deepEqual(shapeQuotes([null, { symbol: "A" }], undefined, ["A"]), [{ symbol: "A" }, {}]);
+  assert.deepEqual(shapeTrending({ quotes: [{ symbol: "A" }] }, [null]), { quotes: [{ symbol: "A" }] });
+  assert.equal(shapeTrending({ quotes: [{ symbol: "A" }] }, "nonsense").note, undefined);
 });
