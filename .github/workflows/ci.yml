@@ -19,3 +19,20 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm test
+
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker build -t yf-mcp .
+      - name: Start the container and list the tools over HTTP
+        run: |
+          docker run -d --name yf -p 3000:3000 -e MCP_SECRET=ci-secret yf-mcp
+          for i in $(seq 1 30); do curl -s -o /dev/null http://127.0.0.1:3000/ && break; sleep 1; done
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:3000/mcp/wrong)" = 404
+          curl -sf -X POST http://127.0.0.1:3000/mcp/ci-secret \
+            -H 'content-type: application/json' \
+            -H 'accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q '"name":"quote"'
+      - if: failure()
+        run: docker logs yf || true

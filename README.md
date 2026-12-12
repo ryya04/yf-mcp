@@ -1,9 +1,16 @@
 # yf-mcp
 
-A small remote [MCP](https://modelcontextprotocol.io) server that gives AI assistants
-(Claude and others) read-only access to Yahoo Finance market data. It runs as one
-Vercel Function, uses [yahoo-finance2](https://github.com/gadicc/yahoo-finance2) to
-fetch the data and the official MCP TypeScript SDK to serve it.
+A small [MCP](https://modelcontextprotocol.io) server that gives AI assistants
+(Claude and others) read-only access to Yahoo Finance market data. It uses
+[yahoo-finance2](https://github.com/gadicc/yahoo-finance2) to fetch the data and the
+official MCP TypeScript SDK to serve it.
+
+Run it three ways:
+
+- **On your own computer**, over stdio, with no server and no secret. See [Run locally](#run-locally).
+- **On Vercel**, as one Vercel Function. See [Deploy to Vercel](#deploy-to-vercel).
+- **Anywhere that runs Docker or Node**, such as Render, Fly.io, Railway, Cloud Run or a
+  VPS. See [Self-host with Docker or Node](#self-host-with-docker-or-node).
 
 ## Tools
 
@@ -45,18 +52,48 @@ Results are kept small, because every byte lands in the assistant's context:
 
 The shaping is in [`lib/lean.js`](lib/lean.js).
 
+## Run locally
+
+Needs Node.js 22. Your MCP client starts the server itself, so there is nothing to
+deploy and nothing to keep running.
+
+**Claude Code:**
+
+```
+claude mcp add yahoo-finance -- npx -y github:ryya04/yf-mcp
+```
+
+**Claude Desktop** and other clients that read an `mcpServers` config:
+
+```json
+{
+  "mcpServers": {
+    "yahoo-finance": {
+      "command": "npx",
+      "args": ["-y", "github:ryya04/yf-mcp"]
+    }
+  }
+}
+```
+
+Requests to Yahoo go out from your own connection, which Yahoo rate-limits less than
+cloud servers. `npx` needs Git installed to fetch from GitHub, and it resolves the
+dependencies itself rather than from `package-lock.json`. For the exact pinned versions,
+clone the repo, run `npm ci`, and point your client at `node /path/to/yf-mcp/bin/yf-mcp.js`.
+
 ## How access works
 
-There is no login. The endpoint lives at a secret path:
+The hosted versions (Vercel, Docker, Node) have no login. The endpoint lives at a
+secret path:
 
 ```
 https://<your-project>.vercel.app/api/mcp/<MCP_SECRET>
 ```
 
-Any other path returns 404. Treat the full URL like a password: anyone who has it can
-use your server.
+On Docker or Node the path is `/mcp/<MCP_SECRET>` instead. Any other path, or a wrong
+secret, returns 404. Treat the full URL like a password: anyone who has it can use your server.
 
-## Deploy
+## Deploy to Vercel
 
 1. Fork or clone this repo and import it as a new project on [Vercel](https://vercel.com).
 2. Generate a long random secret:
@@ -74,9 +111,33 @@ use your server.
 
 Once the repo is connected to Vercel, every push to `main` deploys to production.
 
+## Self-host with Docker or Node
+
+**Docker:**
+
+```
+docker build -t yf-mcp .
+docker run -p 3000:3000 -e MCP_SECRET=<MCP_SECRET> yf-mcp
+```
+
+**Node 22**, from a clone:
+
+```
+npm ci
+MCP_SECRET=<MCP_SECRET> npm start
+```
+
+Either way the endpoint is `http://<host>:3000/mcp/<MCP_SECRET>`, and
+`?check=AAPL` on it returns a JSON quote. `PORT` and `HOST` change where it listens.
+Plain Node listens on `127.0.0.1` (this machine only) unless you set `HOST=0.0.0.0`;
+the Docker image sets that for you.
+Most hosts that take a Dockerfile (Render, Fly.io, Railway, Cloud Run) only need
+`MCP_SECRET` set. Put it behind HTTPS before you use it from another machine, since
+the secret is in the URL.
+
 ## Connect it
 
-In Claude, add a custom connector with the full URL above. Other MCP clients that
+In Claude, add a custom connector with the full URL of your hosted server. Other MCP clients that
 support Streamable HTTP work the same way.
 
 ## Troubleshooting
@@ -87,12 +148,14 @@ support Streamable HTTP work the same way.
   redeploy.
 - **`?check` returns 502.** Yahoo refused or failed the request. The body says why.
   Yahoo sometimes rate-limits cloud servers, so try again a little later.
-- **The client can't connect.** Use the full URL including `/api/mcp/`, and make sure
-  the client supports Streamable HTTP.
+- **The client can't connect.** Use the full URL including `/api/mcp/` (Vercel) or
+  `/mcp/` (Docker and Node), and make sure the client supports Streamable HTTP.
+- **A local client shows no tools.** Check that `node --version` is 22 or later, then
+  run `npx -y github:ryya04/yf-mcp --help` in a terminal to see any install error.
 
 ## Security
 
-- Vercel's request logs record the path, so anyone who can see the project's logs can
+- Vercel's request logs, and most hosts' and proxies' logs, record the path, so anyone who can see the project's logs can
   see the secret. Keep the project to people you trust.
 - To rotate the secret, set a new `MCP_SECRET`, redeploy, and update the URL in your
   MCP client. The old URL stops working with the redeploy.
@@ -110,8 +173,8 @@ Requires Node.js 22. The three dependencies (yahoo-finance2, the MCP SDK and zod
 pinned to exact versions and `package-lock.json` is committed, so a redeploy always
 builds the same code. CI runs the tests on pushes to `main` and on every pull request.
 
-Dependabot opens a pull request each week when a dependency has a new version, and
-each month for GitHub Actions. Merge it once CI passes; with Vercel connected, that
+Dependabot opens one pull request each week when dependencies have new versions, and
+each month for GitHub Actions and for the Docker base image. Merge it once CI passes; with Vercel connected, that
 merge deploys. To upgrade by hand, run `npm install <package>@<version>` and the tests.
 
 The `quoteSummary` module and `fundamentalsTimeSeries` lists in `lib/tools.js` are
