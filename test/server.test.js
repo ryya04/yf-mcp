@@ -6,7 +6,7 @@ import {
   FundamentalsTimeSeries_Modules,
   FundamentalsTimeSeries_Types,
 } from "yahoo-finance2/modules/fundamentalsTimeSeries";
-import { createMcpHandler, okResult } from "../lib/server.js";
+import { createMcpHandler, errorHint, okResult } from "../lib/server.js";
 import { FUNDAMENTALS_MODULES, FUNDAMENTALS_TYPES, QUOTE_SUMMARY_MODULES, getToolNames } from "../lib/tools.js";
 
 async function rpc(handler, method, params = {}) {
@@ -278,7 +278,19 @@ test("a Yahoo error becomes a tool error, not a failed request", async () => {
     throw new Error("Quote not found for symbol: NOPE");
   });
   assert.equal(result.isError, true);
-  assert.match(result.content[0].text, /Quote not found/);
+  assert.equal(result.content[0].text, "Error: Quote not found for symbol: NOPE. Check the symbol with the search tool.");
+});
+
+test("error hints cover unknown symbols and rate limits, and nothing else", () => {
+  assert.match(errorHint(new Error("No data found, symbol may be delisted")), /search tool/);
+  assert.match(errorHint(Object.assign(new Error("Edge: Too Many Requests"), { code: 429 })), /rate-limiting/);
+  assert.match(errorHint(Object.assign(new Error(""), { code: 429 })), /rate-limiting/);
+  assert.equal(errorHint(new Error("fetch failed")), undefined);
+});
+
+test("insights says so when Yahoo knows nothing about the symbol", async () => {
+  const { result } = await call("insights", { symbol: "NOPE" }, { symbol: "NOPE", sigDevs: [] });
+  assert.match(JSON.parse(result.content[0].text).note, /no insights/);
 });
 
 test("okResult handles Maps and BigInts", () => {
