@@ -19,7 +19,7 @@ defaults to now.
 | `quoteSummary` | Profile, statistics, statements, holders, analyst trends | `symbol`, `modules` |
 | `chart` | Price history at any interval, with dividends and splits | `symbol`, `period1`, `period2`, `interval`, `includePrePost`, `events`, `maxRows` |
 | `historical` | Daily, weekly or monthly prices, dividends or splits | `symbol`, `period1`, `period2`, `interval`, `events`, `maxRows` |
-| `options` | Option chain for one expiry | `symbol`, `date` |
+| `options` | Option chain for one expiry | `symbol`, `date`, `type`, `strikeWindowPct`, `fields` |
 | `trendingSymbols` | Trending symbols in a region | `region`, `count`, `lang` |
 | `screener` | One of Yahoo's ready-made screens | `screen`, `count`, `lang`, `region` |
 | `recommendationsBySymbol` | Similar symbols | `symbols` |

@@ -197,6 +197,25 @@ test("search, options, recommendations and insights pass their arguments", async
   assert.deepEqual(calls[0].args, ["AAPL", {}]);
 });
 
+test("options narrows its result and rejects unknown columns", async () => {
+  const chain = {
+    quote: { regularMarketPrice: 100 },
+    options: [{ calls: [{ strike: 50, bid: 1 }, { strike: 100, bid: 2 }], puts: [{ strike: 100, bid: 3 }] }],
+  };
+  let { result, calls } = await call(
+    "options",
+    { symbol: "AAPL", type: "puts", strikeWindowPct: 20, fields: ["bid"] },
+    chain,
+  );
+  assert.equal(result.isError, undefined, result.content[0].text);
+  assert.deepEqual(calls[0].args, ["AAPL", {}]);
+  assert.deepEqual(JSON.parse(result.content[0].text).options, [{ puts: [{ strike: 100, bid: 3 }] }]);
+  for (const args of [{ fields: ["last price"] }, { type: "call" }, { strikeWindowPct: 0 }, { strikeWindowPct: 150 }]) {
+    ({ result } = await call("options", { symbol: "AAPL", ...args }, chain));
+    assert.equal(result.isError, true, JSON.stringify(args));
+  }
+});
+
 test("unknown arguments are ignored, not passed to Yahoo", async () => {
   const { calls } = await call("quote", { symbols: "AAPL", moduleOptions: { fetchOptions: { headers: {} } } });
   assert.deepEqual(calls[0].args, [["AAPL"], { return: "array" }]);
