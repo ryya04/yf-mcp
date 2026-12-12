@@ -306,24 +306,80 @@ test("results come back once, as compact JSON with short dates", async () => {
   assert.equal(result.content[0].text, '[{"symbol":"AAPL","regularMarketTime":"2026-12-04T06:00:00Z"}]');
 });
 
-test("a Yahoo error becomes a tool error, not a failed request", async () => {
+const SEARCH_HINT = "Check the symbol with the search tool.";
+
+async function errorText(thrown) {
   const { result } = await call("quote", { symbols: "NOPE" }, () => {
-    throw new Error("Quote not found for symbol: NOPE");
+    throw thrown;
   });
   assert.equal(result.isError, true);
-  assert.equal(result.content[0].text, "Error: Quote not found for symbol: NOPE. Check the symbol with the search tool.");
+  return result.content[0].text;
+}
+
+test("a Yahoo error becomes a tool error, not a failed request", async () => {
+  assert.equal(
+    await errorText(new Error("Quote not found for symbol: NOPE")),
+    `Error: Quote not found for symbol: NOPE. ${SEARCH_HINT}`,
+  );
 });
 
-test("error hints cover unknown symbols and rate limits, and nothing else", () => {
-  assert.match(errorHint(new Error("No data found, symbol may be delisted")), /search tool/);
-  assert.match(errorHint(Object.assign(new Error("Edge: Too Many Requests"), { code: 429 })), /rate-limiting/);
-  assert.match(errorHint(Object.assign(new Error(""), { code: 429 })), /rate-limiting/);
-  assert.equal(errorHint(new Error("fetch failed")), undefined);
+test("an error with no hint is passed on as it is", async () => {
+  assert.equal(await errorText(new Error("fetch failed")), "Error: fetch failed");
+  assert.equal(await errorText("boom"), "Error: boom");
+  assert.equal(await errorText(new TypeError("Bad thing.\n")), "TypeError: Bad thing");
 });
 
-test("insights says so when Yahoo knows nothing about the symbol", async () => {
-  const { result } = await call("insights", { symbol: "NOPE" }, { symbol: "NOPE", sigDevs: [] });
-  assert.match(JSON.parse(result.content[0].text).note, /no insights/);
+test("error text is tidied before the hint is added", async () => {
+  assert.equal(await errorText(new Error("No data found!\r\n")), `Error: No data found. ${SEARCH_HINT}`);
+  const page = Object.assign(new Error("<!DOCTYPE html><title>404 Not Found</title>"), { code: 404 });
+  assert.equal(await errorText(page), "Error: Yahoo answered with an error page (HTTP 404)");
+  assert.equal((await errorText(new Error("x".repeat(1000)))).length, "Error: ".length + 301);
+});
+
+test("unknown symbols get the search hint, one case per wording", () => {
+  for (const message of ["Quote not found for symbol: X", "No data found", "Symbol may be DELISTED"]) {
+    assert.equal(errorHint(new Error(message)), SEARCH_HINT, message);
+  }
+  const invalid = Object.assign(new Error("Failed Yahoo Schema validation"), { name: "FailedYahooValidationError" });
+  assert.match(errorHint(invalid), /unknown symbol or region/);
+});
+
+test("rate limits get the rate-limit hint, with or without a status code", () => {
+  const limited = [
+    Object.assign(new Error(""), { code: 429 }),
+    new Error("Edge: Too Many Requests"),
+    new Error("RATE LIMIT exceeded"),
+    new Error("Failed to get crumb, status 429, statusText: "),
+  ];
+  for (const error of limited) assert.match(errorHint(error), /rate-limiting .* try again later/, error.message);
+  assert.match(errorHint(new Error("No set-cookie header present in Yahoo's response.")), /often a rate limit/);
+});
+
+test("errors about Yahoo's own endpoints don't blame the symbol", () => {
+  for (const message of [
+    "Failed to get crumb, status 404, statusText: Not Found",
+    "HTTP 404 Not Found",
+    "Field not found in schema",
+    "fetch failed",
+  ]) {
+    assert.equal(errorHint(new Error(message)), undefined, message);
+  }
+  assert.equal(errorHint(undefined), undefined);
+  assert.equal(errorHint(null), undefined);
+});
+
+test("insights says so when Yahoo has nothing, and only then", async () => {
+  for (const value of [
+    { symbol: "NOPE", sigDevs: [] },
+    { symbol: "NOPE", sigDevs: [], reports: null, instrumentInfo: {} },
+  ]) {
+    const { result } = await call("insights", { symbol: "NOPE" }, value);
+    const out = JSON.parse(result.content[0].text);
+    assert.deepEqual(Object.keys(out), ["symbol", "note"]);
+    assert.match(out.note, /no insights .* search\. .* quoteSummary/);
+  }
+  const { result } = await call("insights", { symbol: "AAPL" }, { symbol: "AAPL", sigDevs: [], reports: [{ id: "r" }] });
+  assert.equal(JSON.parse(result.content[0].text).note, undefined);
 });
 
 test("okResult handles Maps and BigInts", () => {
