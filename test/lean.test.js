@@ -11,6 +11,7 @@ import {
   shapeHistorical,
   shapeInsights,
   shapeOptions,
+  shapeQuoteSummary,
   shapeQuotes,
   shapeScreener,
   shapeSearch,
@@ -243,4 +244,18 @@ test("chart through the server returns a compact table", async () => {
       ["2026-11-02T14:30:00Z", 1.5, 2, 1, 1.75, null, 1.75],
     ],
   });
+});
+
+test("shapeQuoteSummary removes the false zeros from statement modules and says so", () => {
+  const out = shapeQuoteSummary({
+    incomeStatementHistory: {
+      maxAge: 86400,
+      incomeStatementHistory: [{ maxAge: 1, endDate: day(1), totalRevenue: 100, costOfRevenue: 0, ebit: 0 }],
+    },
+    financialData: { maxAge: 86400, totalDebt: 0, currentPrice: 5 },
+  });
+  assert.deepEqual(out.incomeStatementHistory, { incomeStatementHistory: [{ endDate: day(1), totalRevenue: 100 }] });
+  assert.deepEqual(out.financialData, { totalDebt: 0, currentPrice: 5 });
+  assert.match(out.note, /incomeStatementHistory\. Zeros .* fundamentalsTimeSeries/);
+  assert.equal(shapeQuoteSummary({ price: { maxAge: 1, regularMarketPrice: 5 } }).note, undefined);
 });
