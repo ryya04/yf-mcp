@@ -151,6 +151,38 @@ test("shapeOptions keeps every strike and says so when there is no price", () =>
   assert.match(out.note, /strikeWindowPct was ignored/);
 });
 
+test("shapeOptions keeps strikes right on the window edge", () => {
+  const out = shapeOptions(
+    { quote: { regularMarketPrice: 50 }, options: [{ calls: [{ strike: 42.5 }, { strike: 57.5 }, { strike: 57.6 }], puts: [] }] },
+    { strikeWindowPct: 15 },
+  );
+  assert.deepEqual(out.options[0].calls.map((c) => c.strike), [42.5, 57.5]);
+});
+
+test("shapeOptions treats a zero price as no price", () => {
+  const out = shapeOptions({ quote: { regularMarketPrice: 0 }, options: [{ calls: [{ strike: 5 }], puts: [] }] }, { strikeWindowPct: 10 });
+  assert.equal(out.options[0].calls.length, 1);
+  assert.match(out.note, /strikeWindowPct was ignored/);
+});
+
+test("shapeOptions says so when the window holds no strikes", () => {
+  const result = { quote: { regularMarketPrice: 100 }, options: [{ calls: [{ strike: 200 }], puts: [{ strike: 10 }] }] };
+  const out = shapeOptions(result, { strikeWindowPct: 5 });
+  assert.deepEqual(out.options[0].calls, []);
+  assert.deepEqual(out.options[0].puts, []);
+  assert.match(out.note, /No strikes within 5%/);
+  // A side that was empty to begin with is not called out.
+  const none = shapeOptions({ quote: { regularMarketPrice: 100 }, options: [{ calls: [], puts: [] }] }, { strikeWindowPct: 5 });
+  assert.equal(none.note, undefined);
+});
+
+test("shapeOptions with a 100% window keeps every positive strike and drops strikeless rows", () => {
+  const result = { quote: { regularMarketPrice: 100 }, options: [{ calls: [{ strike: 0.5 }, { strike: 200 }, { strike: 201 }, {}], puts: [] }] };
+  const out = shapeOptions(result, { strikeWindowPct: 100 });
+  assert.deepEqual(out.options[0].calls.map((c) => c.strike), [0.5, 200]);
+  assert.equal(out.note, undefined);
+});
+
 test("shapeInsights drops HTML, images and upsells and caps lists", () => {
   const many = (f) => Array.from({ length: 8 }, (_, i) => f(i));
   const out = shapeInsights({
