@@ -197,6 +197,21 @@ test("trendingSymbols defaults to US and upper-cases the region", async () => {
   assert.deepEqual(calls[0].args, ["JP", { count: 3 }]);
 });
 
+test("trendingSymbols adds names and prices and drops Yahoo's bookkeeping", async () => {
+  const trending = { count: 2, quotes: [{ symbol: "META" }, { symbol: "^DJI" }], jobTimestamp: 1, keyVersion: "v3" };
+  const quotes = [{ symbol: "^DJI", shortName: "Dow", regularMarketPrice: 5, messageBoardId: "x" }];
+  let { result, calls } = await call("trendingSymbols", {}, (method) => (method === "quote" ? quotes : trending));
+  assert.deepEqual(calls[1], { method: "quote", args: [["META", "^DJI"], { return: "array" }] });
+  assert.deepEqual(JSON.parse(result.content[0].text), {
+    quotes: [{ symbol: "META" }, { symbol: "^DJI", shortName: "Dow", regularMarketPrice: 5 }],
+  });
+  ({ result } = await call("trendingSymbols", {}, (method) => {
+    if (method === "quote") throw new Error("Too Many Requests");
+    return trending;
+  }));
+  assert.deepEqual(JSON.parse(result.content[0].text), { quotes: [{ symbol: "META" }, { symbol: "^DJI" }] });
+});
+
 test("fundamentalsTimeSeries maps statement to module", async () => {
   const { calls } = await call("fundamentalsTimeSeries", {
     symbol: "AAPL",
