@@ -122,6 +122,35 @@ test("shapeOptions trims contracts and the underlying quote", () => {
   assert.equal(out.strikes, undefined);
 });
 
+test("shapeOptions narrows by side, strike window and fields", () => {
+  const c = (strike) => ({ contractSymbol: `C${strike}`, strike, bid: 1, ask: 2, volume: 3 });
+  const result = {
+    underlyingSymbol: "AAPL",
+    quote: { regularMarketPrice: 100 },
+    options: [{ expirationDate: day(5), calls: [c(80), c(90), c(100), c(110), c(120)], puts: [c(95)] }],
+  };
+  const out = shapeOptions(result, { type: "calls", strikeWindowPct: 10, fields: ["bid"] });
+  assert.equal(out.options[0].puts, undefined);
+  assert.deepEqual(out.options[0].calls, [
+    { strike: 90, bid: 1 },
+    { strike: 100, bid: 1 },
+    { strike: 110, bid: 1 },
+  ]);
+  assert.equal(out.note, undefined);
+  const both = shapeOptions(result);
+  assert.equal(both.options[0].calls.length, 5);
+  assert.equal(both.options[0].puts.length, 1);
+});
+
+test("shapeOptions keeps every strike and says so when there is no price", () => {
+  const out = shapeOptions(
+    { quote: {}, options: [{ calls: [{ strike: 1 }, { strike: 999 }], puts: [] }] },
+    { strikeWindowPct: 5 },
+  );
+  assert.equal(out.options[0].calls.length, 2);
+  assert.match(out.note, /strikeWindowPct was ignored/);
+});
+
 test("shapeInsights drops HTML, images and upsells and caps lists", () => {
   const many = (f) => Array.from({ length: 8 }, (_, i) => f(i));
   const out = shapeInsights({
