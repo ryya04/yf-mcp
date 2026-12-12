@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
+  QUOTE_DATE_FIELDS,
   QUOTE_FIELDS,
   STATEMENT_MODULES,
   clean,
@@ -342,7 +343,20 @@ test("shapeQuoteSummary cuts long lists and names each once", () => {
 });
 
 test("the shaping functions cope with a null row", () => {
-  assert.deepEqual(shapeQuotes([null, { symbol: "A" }], undefined, ["A"]), [{ symbol: "A" }, {}]);
+  assert.deepEqual(shapeQuotes([null, { symbol: "A", exchange: "NMS" }], ["bookValue"], ["A"]), [{ symbol: "A" }]);
   assert.deepEqual(shapeTrending({ quotes: [{ symbol: "A" }] }, [null]), { quotes: [{ symbol: "A" }] });
   assert.equal(shapeTrending({ quotes: [{ symbol: "A" }] }, "nonsense").note, undefined);
+});
+
+test("the quote date fields match yahoo-finance2", async () => {
+  const { default: schema } = await import("../node_modules/yahoo-finance2/esm/src/modules/quote.schema.js");
+  const dated = new Set();
+  for (const definition of Object.values(schema.definitions)) {
+    for (const [key, value] of Object.entries(definition.properties ?? {})) {
+      if (value.format === "date-time") dated.add(key);
+    }
+  }
+  // expireIsoDate is a date written out as text, which needs no conversion.
+  dated.delete("expireIsoDate");
+  assert.deepEqual([...dated].sort(), QUOTE_DATE_FIELDS);
 });

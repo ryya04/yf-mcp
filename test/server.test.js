@@ -77,33 +77,86 @@ test("enum lists match yahoo-finance2", () => {
 
 test("quote takes one symbol or a list and always asks for an array", async () => {
   let { calls } = await call("quote", { symbols: "AAPL" });
-  assert.deepEqual(calls[0], { method: "quote", args: [["AAPL"], { return: "array" }] });
+  assert.deepEqual(calls[0], { method: "quote", args: [["AAPL"], { return: "array" }, { validateResult: false }] });
   ({ calls } = await call("quote", { symbols: ["AAPL", "7203.T"], fields: ["regularMarketPrice"] }));
-  assert.deepEqual(calls[0].args, [["AAPL", "7203.T"], { fields: ["regularMarketPrice"], return: "array" }]);
+  assert.deepEqual(calls[0].args, [["AAPL", "7203.T"], { fields: ["regularMarketPrice"], return: "array" }, { validateResult: false }]);
 });
 
+// A real quote always has an exchange and a market state; `live` adds them.
+const live = (quote) => ({ exchange: "NMS", marketState: "CLOSED", ...quote });
+const NO_QUOTE = "No quote: unknown or delisted symbol. Check it with search.";
+
 test("quote follows the requested order and marks symbols with no quote", async () => {
-  const error = "No quote: unknown or delisted symbol. Check it with search.";
-  const quotes = [{ symbol: "7203.T", bookValue: 2 }, { symbol: "AAPL", bookValue: 1 }];
-  let { result } = await call("quote", { symbols: ["aapl", "nope", "7203.T", "NOPE"] }, quotes);
+  const error = NO_QUOTE;
+  const quotes = [live({ symbol: "7203.T", bookValue: 2 }), live({ symbol: "AAPL", bookValue: 1 })];
+  const fields = ["bookValue"];
+  let { result } = await call("quote", { symbols: ["aapl", "nope", "7203.T", "NOPE"], fields }, quotes);
   assert.deepEqual(JSON.parse(result.content[0].text), [
-    { symbol: "AAPL" },
+    { symbol: "AAPL", bookValue: 1 },
     { symbol: "nope", error },
-    { symbol: "7203.T" },
+    { symbol: "7203.T", bookValue: 2 },
   ]);
-  ({ result } = await call("quote", { symbols: ["NOPE", "AAPL"], fields: ["bookValue"] }, quotes.slice(1)));
-  assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "NOPE", error }, { symbol: "AAPL", bookValue: 1 }]);
   // Yahoo spelling a symbol in lower case is still a match.
-  ({ result } = await call("quote", { symbols: "AAPL" }, [{ symbol: "aapl" }]));
+  ({ result } = await call("quote", { symbols: "AAPL", fields }, [live({ symbol: "aapl" })]));
   assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "aapl" }]);
   // A quote under a symbol nobody asked for is kept, after the rest.
-  ({ result } = await call("quote", { symbols: "BRK.B" }, [{ symbol: "BRK-B" }]));
-  assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "BRK.B", error }, { symbol: "BRK-B" }]);
+  ({ result } = await call("quote", { symbols: "XYZ1", fields }, [live({ symbol: "XYZ2" })]));
+  assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "XYZ1", error }, { symbol: "XYZ2" }]);
+});
+
+test("quote treats Yahoo's placeholder rows as no quote, and keeps the rest", async () => {
+  // What Yahoo really sends for BRK.B: a symbol and a type, and nothing to trade on.
+  const placeholder = (symbol) => ({
+    language: "en-US",
+    region: "US",
+    quoteType: "EQUITY",
+    typeDisp: "Equity",
+    triggerable: false,
+    customPriceAlertConfidence: "LOW",
+    tradeable: false,
+    cryptoTradeable: false,
+    esgPopulated: false,
+    hasPrePostMarketData: false,
+    priceHint: 2,
+    isCMEFuture: false,
+    symbol,
+  });
+  const quotes = [live({ symbol: "AAPL", regularMarketPrice: 5 }), placeholder("BRK.B"), placeholder("7203.X")];
+  const { result } = await call("quote", { symbols: ["AAPL", "BRK.B", "7203.X"], fields: ["regularMarketPrice", "quoteType"] }, quotes);
+  assert.equal(result.isError, undefined, result.content[0].text);
+  assert.deepEqual(JSON.parse(result.content[0].text), [
+    { symbol: "AAPL", regularMarketPrice: 5 },
+    { symbol: "BRK.B", error: `${NO_QUOTE} If this is a share class, Yahoo writes it with a hyphen: try BRK-B.` },
+    { symbol: "7203.X", error: NO_QUOTE },
+  ]);
+});
+
+test("quote turns the times of an unchecked row into dates", async () => {
+  const row = live({ symbol: "ODD", regularMarketTime: 1796968800, firstTradeDateMilliseconds: 345479400000, dividendDate: new Date("2026-11-13T00:00:00Z") });
+  const { result } = await call("quote", { symbols: "ODD", fields: ["regularMarketTime", "firstTradeDateMilliseconds", "dividendDate"] }, [row]);
+  assert.deepEqual(JSON.parse(result.content[0].text), [
+    { symbol: "ODD", regularMarketTime: "2026-12-11T06:00:00Z", firstTradeDateMilliseconds: "1980-12-12T14:30:00Z", dividendDate: "2026-11-13" },
+  ]);
+});
+
+test("an unknown share class is pointed to the hyphen spelling, in errors too", async () => {
+  const notFound = () => {
+    throw new Error("Quote not found for symbol: BRK.B");
+  };
+  let { result } = await call("quoteSummary", { symbol: "BRK.B" }, notFound);
+  assert.equal(
+    result.content[0].text,
+    "Error: Quote not found for symbol: BRK.B. Check the symbol with search. If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
+  );
+  ({ result } = await call("quoteSummary", { symbol: "7203.T" }, notFound));
+  assert.doesNotMatch(result.content[0].text, /hyphen/);
 });
 
 test("a comma-separated string is split into symbols, for every tool that takes symbols", async () => {
-  let { result, calls } = await call("quote", { symbols: "AAPL, MSFT," }, [{ symbol: "AAPL" }, { symbol: "MSFT" }]);
-  assert.deepEqual(calls[0].args, [["AAPL", "MSFT"], { return: "array" }]);
+  const fields = ["bookValue"];
+  const both = [live({ symbol: "AAPL" }), live({ symbol: "MSFT" })];
+  let { result, calls } = await call("quote", { symbols: "AAPL, MSFT,", fields }, both);
+  assert.deepEqual(calls[0].args[0], ["AAPL", "MSFT"]);
   assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "AAPL" }, { symbol: "MSFT" }]);
   ({ calls } = await call("recommendationsBySymbol", { symbols: "AAPL, MSFT" }));
   assert.deepEqual(calls[0].args, [["AAPL", "MSFT"]]);
@@ -324,7 +377,7 @@ test("options narrows its result and rejects unknown columns", async () => {
 
 test("unknown arguments are ignored, not passed to Yahoo", async () => {
   const { calls } = await call("quote", { symbols: "AAPL", moduleOptions: { fetchOptions: { headers: {} } } });
-  assert.deepEqual(calls[0].args, [["AAPL"], { return: "array" }]);
+  assert.deepEqual(calls[0].args, [["AAPL"], { return: "array" }, { validateResult: false }]);
 });
 
 test("too many symbols is an error", async () => {
@@ -336,7 +389,9 @@ test("too many symbols is an error", async () => {
 
 test("results come back once, as compact JSON with short dates", async () => {
   const when = new Date("2026-12-04T06:00:00Z");
-  const { result } = await call("quote", { symbols: "AAPL" }, [{ symbol: "AAPL", regularMarketTime: when }]);
+  const { result } = await call("quote", { symbols: "AAPL", fields: ["regularMarketTime"] }, [
+    live({ symbol: "AAPL", regularMarketTime: when }),
+  ]);
   assert.equal(result.isError, undefined);
   assert.equal(result.structuredContent, undefined);
   assert.equal(result.content.length, 1);
