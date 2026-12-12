@@ -81,6 +81,16 @@ test("quote takes one symbol or a list and always asks for an array", async () =
   assert.deepEqual(calls[0].args, [["AAPL", "7203.T"], { fields: ["regularMarketPrice"], return: "array" }]);
 });
 
+test("quote says which symbols Yahoo left out", async () => {
+  const { result } = await call("quote", { symbols: ["aapl", "NOPE", "nope"] }, [
+    { symbol: "AAPL", regularMarketPrice: 1 },
+  ]);
+  assert.deepEqual(JSON.parse(result.content[0].text), [
+    { symbol: "AAPL", regularMarketPrice: 1 },
+    { symbol: "NOPE", error: "Not found. Check the symbol with the search tool." },
+  ]);
+});
+
 test("quoteSummary defaults to price and summaryDetail and drops repeats", async () => {
   let { calls } = await call("quoteSummary", { symbol: "AAPL" });
   assert.deepEqual(calls[0].args, ["AAPL", { modules: ["price", "summaryDetail"] }]);
