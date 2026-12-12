@@ -49,16 +49,21 @@ Results are kept small, because every byte lands in the assistant's context:
 - `search`, `options`, `insights` and `quoteSummary` drop Yahoo's page furniture, such
   as HTML snippets, image links, upsells and cache hints, and `insights` keeps five
   items per list.
-
-- `quoteSummary` keeps the first 20 items of any list, such as insider transactions
-  (`maxItems` up to 500), and a `note` names the lists that were cut.
+- `quoteSummary` keeps the first 20 items of every list, such as insider transactions
+  (`maxItems` up to 500), in Yahoo's order. A `note` names the lists that were cut and
+  how long they were.
+- `trendingSymbols` returns each symbol with its name, price and percent change. This
+  costs a second request to Yahoo; if that one fails, the symbols come back alone with
+  a `note`.
 
 Results also say when something is missing rather than leave it out quietly:
 
-- `quote` adds an error row for each symbol Yahoo doesn't know.
-- Yahoo no longer fills the six statement history modules of `quoteSummary` and sends
-  0 for the missing fields. Those zeros are removed and a `note` points to
-  `fundamentalsTimeSeries`, which has the full statements.
+- `quote` answers in the order asked, with an error row for each symbol that has no
+  quote, whether unknown or delisted.
+- The six statement history modules of `quoteSummary` are mostly empty at Yahoo, which
+  sends 0 for five income statement fields it no longer fills. Those zeros are removed,
+  and a `note` gives the `fundamentalsTimeSeries` call that has the full statements.
+- `insights` adds a `note` when Yahoo has nothing on a symbol.
 - Errors for an unknown symbol or a rate limit end with what to do next.
 
 The shaping is in [`lib/lean.js`](lib/lean.js).
