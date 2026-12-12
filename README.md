@@ -60,7 +60,8 @@ Results also say when something is missing rather than leave it out quietly:
 
 - `quote` answers in the order asked, with an error row for each symbol that has no
   quote, whether unknown or delisted. A quote Yahoo files under a different symbol
-  comes last.
+  comes last. Yahoo writes share classes with a hyphen, so `BRK.B` gets an error row
+  that says to try `BRK-B`.
 - The six statement history modules of `quoteSummary` are mostly empty at Yahoo, which
   sends 0 for five income statement fields it no longer fills. Those zeros are removed,
   and a `note` gives the `fundamentalsTimeSeries` call that has the full statements.
