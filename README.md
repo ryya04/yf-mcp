@@ -23,11 +23,11 @@ defaults to now.
 | --- | --- | --- |
 | `quote` | Latest price and market data | `symbols`, `fields` |
 | `search` | Symbols matching a name or ticker, with news | `query`, `quotesCount`, `newsCount`, `lang`, `region` |
-| `quoteSummary` | Profile, statistics, statements, holders, analyst trends | `symbol`, `modules` |
+| `quoteSummary` | Profile, statistics, earnings, holders, analyst trends | `symbol`, `modules`, `maxItems` |
 | `chart` | Price history at any interval, with dividends and splits | `symbol`, `period1`, `period2`, `interval`, `includePrePost`, `events`, `maxRows` |
 | `historical` | Daily, weekly or monthly prices, dividends or splits | `symbol`, `period1`, `period2`, `interval`, `events`, `maxRows` |
 | `options` | Option chain for one expiry | `symbol`, `date`, `type`, `strikeWindowPct`, `fields` |
-| `trendingSymbols` | Trending symbols in a region | `region`, `count`, `lang` |
+| `trendingSymbols` | Trending symbols in a region, with name and price | `region`, `count`, `lang` |
 | `screener` | One of Yahoo's ready-made screens | `screen`, `count`, `lang`, `region` |
 | `recommendationsBySymbol` | Similar symbols | `symbols` |
 | `insights` | Outlook, valuation, reports, developments | `symbol`, `reportsCount` |
@@ -49,6 +49,17 @@ Results are kept small, because every byte lands in the assistant's context:
 - `search`, `options`, `insights` and `quoteSummary` drop Yahoo's page furniture, such
   as HTML snippets, image links, upsells and cache hints, and `insights` keeps five
   items per list.
+
+- `quoteSummary` keeps the first 20 items of any list, such as insider transactions
+  (`maxItems` up to 500), and a `note` names the lists that were cut.
+
+Results also say when something is missing rather than leave it out quietly:
+
+- `quote` adds an error row for each symbol Yahoo doesn't know.
+- Yahoo no longer fills the six statement history modules of `quoteSummary` and sends
+  0 for the missing fields. Those zeros are removed and a `note` points to
+  `fundamentalsTimeSeries`, which has the full statements.
+- Errors for an unknown symbol or a rate limit end with what to do next.
 
 The shaping is in [`lib/lean.js`](lib/lean.js).
 
