@@ -213,18 +213,36 @@ test("trendingSymbols defaults to US and upper-cases the region", async () => {
 });
 
 test("trendingSymbols adds names and prices and drops Yahoo's bookkeeping", async () => {
-  const trending = { count: 2, quotes: [{ symbol: "META" }, { symbol: "^DJI" }], jobTimestamp: 1, keyVersion: "v3" };
-  const quotes = [{ symbol: "^DJI", shortName: "Dow", regularMarketPrice: 5, messageBoardId: "x" }];
+  const trending = {
+    count: 3,
+    quotes: [{ symbol: "META" }, {}, { symbol: "^DJI" }],
+    jobTimestamp: 1,
+    keyVersion: "v3",
+  };
+  const dow = { symbol: "^DJI", shortName: "Dow", currency: "USD", regularMarketPrice: 5, regularMarketChangePercent: 1.5 };
+  const quotes = [{ ...dow, quoteType: "INDEX", messageBoardId: "x" }];
   let { result, calls } = await call("trendingSymbols", {}, (method) => (method === "quote" ? quotes : trending));
-  assert.deepEqual(calls[1], { method: "quote", args: [["META", "^DJI"], { return: "array" }] });
+  assert.deepEqual(calls[1], {
+    method: "quote",
+    args: [["META", "^DJI"], { return: "array" }, { validateResult: false }],
+  });
   assert.deepEqual(JSON.parse(result.content[0].text), {
-    quotes: [{ symbol: "META" }, { symbol: "^DJI", shortName: "Dow", regularMarketPrice: 5 }],
+    quotes: [{ symbol: "META" }, { ...dow, quoteType: "INDEX" }],
   });
   ({ result } = await call("trendingSymbols", {}, (method) => {
     if (method === "quote") throw new Error("Too Many Requests");
     return trending;
   }));
-  assert.deepEqual(JSON.parse(result.content[0].text), { quotes: [{ symbol: "META" }, { symbol: "^DJI" }] });
+  assert.deepEqual(JSON.parse(result.content[0].text), {
+    quotes: [{ symbol: "META" }, { symbol: "^DJI" }],
+    note: "Yahoo did not return names and prices this time. Call quote with these symbols to get them.",
+  });
+});
+
+test("trendingSymbols with nothing trending makes no second request", async () => {
+  const { result, calls } = await call("trendingSymbols", {}, { count: 0, quotes: [] });
+  assert.equal(calls.length, 1);
+  assert.deepEqual(JSON.parse(result.content[0].text), { quotes: [] });
 });
 
 test("fundamentalsTimeSeries maps statement to module", async () => {
