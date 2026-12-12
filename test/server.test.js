@@ -81,14 +81,29 @@ test("quote takes one symbol or a list and always asks for an array", async () =
   assert.deepEqual(calls[0].args, [["AAPL", "7203.T"], { fields: ["regularMarketPrice"], return: "array" }]);
 });
 
-test("quote says which symbols Yahoo left out", async () => {
-  const { result } = await call("quote", { symbols: ["aapl", "NOPE", "nope"] }, [
-    { symbol: "AAPL", regularMarketPrice: 1 },
-  ]);
+test("quote follows the requested order and marks symbols with no quote", async () => {
+  const error = "No quote: unknown or delisted symbol. Use search.";
+  const quotes = [{ symbol: "7203.T", bookValue: 2 }, { symbol: "AAPL", bookValue: 1 }];
+  let { result } = await call("quote", { symbols: ["aapl", "nope", "7203.T", "NOPE"] }, quotes);
   assert.deepEqual(JSON.parse(result.content[0].text), [
-    { symbol: "AAPL", regularMarketPrice: 1 },
-    { symbol: "NOPE", error: "Not found. Check the symbol with the search tool." },
+    { symbol: "AAPL" },
+    { symbol: "nope", error },
+    { symbol: "7203.T" },
   ]);
+  ({ result } = await call("quote", { symbols: ["NOPE", "AAPL"], fields: ["bookValue"] }, quotes.slice(1)));
+  assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "NOPE", error }, { symbol: "AAPL", bookValue: 1 }]);
+  // Yahoo spelling a symbol in lower case is still a match.
+  ({ result } = await call("quote", { symbols: "AAPL" }, [{ symbol: "aapl" }]));
+  assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "aapl" }]);
+  // A quote under a symbol nobody asked for is kept, after the rest.
+  ({ result } = await call("quote", { symbols: "BRK.B" }, [{ symbol: "BRK-B" }]));
+  assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "BRK.B", error }, { symbol: "BRK-B" }]);
+});
+
+test("quote splits a comma-separated string into symbols", async () => {
+  const { result, calls } = await call("quote", { symbols: "AAPL, MSFT," }, [{ symbol: "AAPL" }, { symbol: "MSFT" }]);
+  assert.deepEqual(calls[0].args, [["AAPL", "MSFT"], { return: "array" }]);
+  assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "AAPL" }, { symbol: "MSFT" }]);
 });
 
 test("quoteSummary defaults to price and summaryDetail and drops repeats", async () => {

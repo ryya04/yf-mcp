@@ -61,6 +61,12 @@ test("shapeQuotes returns just the asked-for fields plus symbol", () => {
   assert.deepEqual(shapeQuotes([q], ["bookValue"]), [{ symbol: "AAPL", bookValue: 4 }]);
 });
 
+test("shapeQuotes copes with no result at all", () => {
+  assert.deepEqual(shapeQuotes(undefined), []);
+  assert.deepEqual(shapeQuotes(null, undefined, ["X"]), [{ symbol: "X", error: "No quote: unknown or delisted symbol. Use search." }]);
+  assert.deepEqual(shapeQuotes({ symbol: "X", bookValue: 1 }, ["bookValue"]), [{ symbol: "X", bookValue: 1 }]);
+});
+
 test("priceTable makes columns and rows and keeps the most recent rows", () => {
   const t = priceTable([row(1), row(2), row(3)], 2);
   assert.deepEqual(t.columns, ["date", "open", "high", "low", "close", "volume", "adjclose"]);
