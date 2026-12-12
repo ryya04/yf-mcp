@@ -174,7 +174,9 @@ pinned to exact versions and `package-lock.json` is committed, so a redeploy alw
 builds the same code. CI runs the tests on pushes to `main` and on every pull request.
 
 Dependabot opens one pull request each week when dependencies have new versions, and
-each month for GitHub Actions and for the Docker base image. Merge it once CI passes; with Vercel connected, that
+each month for GitHub Actions. The Docker image uses `node:22-alpine`, which picks up
+the latest Node 22 release on every build; moving to a new Node major is a deliberate
+change to the Dockerfile, `package.json` and CI together. Merge it once CI passes; with Vercel connected, that
 merge deploys. To upgrade by hand, run `npm install <package>@<version>` and the tests.
 
 The `quoteSummary` module and `fundamentalsTimeSeries` lists in `lib/tools.js` are
