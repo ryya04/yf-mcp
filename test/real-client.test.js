@@ -59,7 +59,7 @@ test("real client: quote marks the symbol Yahoo left out", async () => {
   ]);
   assert.equal(isError, false, text);
   const rows = JSON.parse(text);
-  assert.deepEqual(rows[0], { symbol: "nope", error: "No quote: unknown or delisted symbol. Use search." });
+  assert.deepEqual(rows[0], { symbol: "nope", error: "No quote: unknown or delisted symbol. Check it with search." });
   assert.equal(rows[1].symbol, "AAPL");
   assert.equal(rows[1].regularMarketPrice, 5);
   assert.equal(rows.length, 2);
@@ -69,7 +69,7 @@ test("real client: a delisted symbol gets the same row", async () => {
   const { text } = await callTool("quote", { symbols: "GONE" }, [
     [/v7\/finance\/quote/, () => quotes([{ symbol: "GONE", quoteType: "NONE" }])],
   ]);
-  assert.deepEqual(JSON.parse(text), [{ symbol: "GONE", error: "No quote: unknown or delisted symbol. Use search." }]);
+  assert.deepEqual(JSON.parse(text), [{ symbol: "GONE", error: "No quote: unknown or delisted symbol. Check it with search." }]);
 });
 
 test("real client: a 429 from Yahoo gets the rate-limit hint", async () => {
@@ -89,7 +89,7 @@ test("real client: an unknown symbol in quoteSummary points to search", async ()
     [/quoteSummary/, () => json(body, { status: 404 })],
   ]);
   assert.equal(isError, true);
-  assert.equal(text, "Error: Quote not found for symbol: NOPE. Check the symbol with the search tool.");
+  assert.equal(text, "Error: Quote not found for symbol: NOPE. Check the symbol with search.");
 });
 
 test("real client: a missing endpoint does not blame the symbol", async () => {
@@ -97,7 +97,39 @@ test("real client: a missing endpoint does not blame the symbol", async () => {
     [/quoteSummary/, () => new Response("<html><body>404 Not Found</body></html>", { status: 404 })],
   ]);
   assert.equal(isError, true);
-  assert.equal(text, "HTTPError: Yahoo answered with an error page (HTTP 404)");
+  assert.match(text, /^HTTPError: Yahoo answered with a web page instead of data \(HTTP 404\)\. Yahoo is not serving data/);
+  assert.doesNotMatch(text, /symbol|</);
+});
+
+test("real client: a web page sent with status 200 is not passed on", async () => {
+  const { isError, text } = await callTool("quoteSummary", { symbol: "AAPL" }, [
+    [/quoteSummary/, () => new Response("<!DOCTYPE html><html><body>We'll be right back</body></html>")],
+  ]);
+  assert.equal(isError, true);
+  assert.match(text, /^Error: Yahoo answered with a web page instead of data\. Yahoo is not serving data/);
+  assert.doesNotMatch(text, /</);
+});
+
+test("real client: a rejected session says so", async () => {
+  const body = { quoteSummary: { result: null, error: { code: "Unauthorized", description: "Invalid Crumb" } } };
+  const { isError, text } = await callTool("quoteSummary", { symbol: "AAPL" }, [
+    [/quoteSummary/, () => json(body, { status: 401 })],
+  ]);
+  assert.equal(isError, true);
+  assert.match(text, /^Error: Invalid Crumb\. Yahoo rejected this server's session\./);
+});
+
+test("real client: a rate limit on the trending lookup does not invite a retry", async () => {
+  const trending = { finance: { result: [{ count: 1, quotes: [{ symbol: "AAPL" }], jobTimestamp: 1, startInterval: 1 }], error: null } };
+  const { isError, text } = await callTool("trendingSymbols", {}, [
+    [/trending/, () => json(trending)],
+    [/v7\/finance\/quote/, () => new Response("Too Many Requests", { status: 429 })],
+  ]);
+  assert.equal(isError, false, text);
+  assert.deepEqual(JSON.parse(text), {
+    quotes: [{ symbol: "AAPL" }],
+    note: "Yahoo is rate-limiting this server, so names and prices were skipped. Don't call quote for them right away.",
+  });
 });
 
 test("real client: insights for an unknown symbol gets the note", async () => {

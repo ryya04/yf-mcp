@@ -6,7 +6,8 @@ import {
   FundamentalsTimeSeries_Modules,
   FundamentalsTimeSeries_Types,
 } from "yahoo-finance2/modules/fundamentalsTimeSeries";
-import { createMcpHandler, errorHint, okResult } from "../lib/server.js";
+import { errorHint, errorMessage } from "../lib/errors.js";
+import { createMcpHandler, okResult } from "../lib/server.js";
 import { FUNDAMENTALS_MODULES, FUNDAMENTALS_TYPES, QUOTE_SUMMARY_MODULES, getToolNames } from "../lib/tools.js";
 
 async function rpc(handler, method, params = {}) {
@@ -82,7 +83,7 @@ test("quote takes one symbol or a list and always asks for an array", async () =
 });
 
 test("quote follows the requested order and marks symbols with no quote", async () => {
-  const error = "No quote: unknown or delisted symbol. Use search.";
+  const error = "No quote: unknown or delisted symbol. Check it with search.";
   const quotes = [{ symbol: "7203.T", bookValue: 2 }, { symbol: "AAPL", bookValue: 1 }];
   let { result } = await call("quote", { symbols: ["aapl", "nope", "7203.T", "NOPE"] }, quotes);
   assert.deepEqual(JSON.parse(result.content[0].text), [
@@ -100,10 +101,35 @@ test("quote follows the requested order and marks symbols with no quote", async 
   assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "BRK.B", error }, { symbol: "BRK-B" }]);
 });
 
-test("quote splits a comma-separated string into symbols", async () => {
-  const { result, calls } = await call("quote", { symbols: "AAPL, MSFT," }, [{ symbol: "AAPL" }, { symbol: "MSFT" }]);
+test("a comma-separated string is split into symbols, for every tool that takes symbols", async () => {
+  let { result, calls } = await call("quote", { symbols: "AAPL, MSFT," }, [{ symbol: "AAPL" }, { symbol: "MSFT" }]);
   assert.deepEqual(calls[0].args, [["AAPL", "MSFT"], { return: "array" }]);
   assert.deepEqual(JSON.parse(result.content[0].text), [{ symbol: "AAPL" }, { symbol: "MSFT" }]);
+  ({ calls } = await call("recommendationsBySymbol", { symbols: "AAPL, MSFT" }));
+  assert.deepEqual(calls[0].args, [["AAPL", "MSFT"]]);
+  ({ calls } = await call("recommendationsBySymbol", { symbols: "AAPL" }));
+  assert.deepEqual(calls[0].args, [["AAPL"]]);
+  ({ calls } = await call("quote", { symbols: "AAPL,MSFT,GOOGL,AMZN,NVDA,META,TSLA,BRK-B" }));
+  assert.equal(calls[0].args[0].length, 8);
+});
+
+test("the symbol limits apply after splitting, before Yahoo is called", async () => {
+  const sixteen = "A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P";
+  for (const symbols of [",", " , ", [","], [], Array(4).fill(sixteen), "X".repeat(33), ["AAPL", "X".repeat(33)]]) {
+    for (const tool of ["quote", "recommendationsBySymbol"]) {
+      const { result, calls } = await call(tool, { symbols });
+      assert.equal(result.isError, true, JSON.stringify(symbols));
+      assert.equal(calls.length, 0, JSON.stringify(symbols));
+    }
+  }
+  const { calls } = await call("quote", { symbols: Array(3).fill(sixteen) });
+  assert.equal(calls[0].args[0].length, 48);
+});
+
+test("quoteSummary puts the symbol in the statement note", async () => {
+  const value = { incomeStatementHistory: { incomeStatementHistory: [{ ebit: 0 }] } };
+  const { result } = await call("quoteSummary", { symbol: "AAPL", modules: ["incomeStatementHistory"] }, value);
+  assert.match(JSON.parse(result.content[0].text).note, /fundamentalsTimeSeries with symbol "AAPL", statement "financials"/);
 });
 
 test("quoteSummary defaults to price and summaryDetail and drops repeats", async () => {
@@ -229,20 +255,31 @@ test("trendingSymbols adds names and prices and drops Yahoo's bookkeeping", asyn
   assert.deepEqual(JSON.parse(result.content[0].text), {
     quotes: [{ symbol: "META" }, { ...dow, quoteType: "INDEX" }],
   });
-  ({ result } = await call("trendingSymbols", {}, (method) => {
-    if (method === "quote") throw new Error("Too Many Requests");
-    return trending;
-  }));
-  assert.deepEqual(JSON.parse(result.content[0].text), {
-    quotes: [{ symbol: "META" }, { symbol: "^DJI" }],
-    note: "Yahoo did not return names and prices this time. Call quote with these symbols to get them.",
-  });
+  for (const [message, note] of [
+    ["fetch failed", "Yahoo did not return names and prices this time. Call quote with these symbols to get them."],
+    [
+      "Too Many Requests",
+      "Yahoo is rate-limiting this server, so names and prices were skipped. Don't call quote for them right away.",
+    ],
+  ]) {
+    ({ result } = await call("trendingSymbols", {}, (method) => {
+      if (method === "quote") throw new Error(message);
+      return trending;
+    }));
+    assert.deepEqual(JSON.parse(result.content[0].text), { quotes: [{ symbol: "META" }, { symbol: "^DJI" }], note });
+  }
+  // A lookup that works but knows nothing, or returns an odd row, is not a failure.
+  ({ result } = await call("trendingSymbols", {}, (method) => (method === "quote" ? [null] : trending)));
+  assert.deepEqual(JSON.parse(result.content[0].text), { quotes: [{ symbol: "META" }, { symbol: "^DJI" }] });
 });
 
 test("trendingSymbols with nothing trending makes no second request", async () => {
   const { result, calls } = await call("trendingSymbols", {}, { count: 0, quotes: [] });
   assert.equal(calls.length, 1);
-  assert.deepEqual(JSON.parse(result.content[0].text), { quotes: [] });
+  assert.deepEqual(JSON.parse(result.content[0].text), {
+    quotes: [],
+    note: "Yahoo has no trending symbols for this region right now.",
+  });
 });
 
 test("fundamentalsTimeSeries maps statement to module", async () => {
@@ -306,10 +343,11 @@ test("results come back once, as compact JSON with short dates", async () => {
   assert.equal(result.content[0].text, '[{"symbol":"AAPL","regularMarketTime":"2026-12-04T06:00:00Z"}]');
 });
 
-const SEARCH_HINT = "Check the symbol with the search tool.";
+const SEARCH_HINT = "Check the symbol with search.";
+const named = (name, message, extra = {}) => Object.assign(new Error(message), { name, ...extra });
 
-async function errorText(thrown) {
-  const { result } = await call("quote", { symbols: "NOPE" }, () => {
+async function errorText(thrown, tool = "quote", args = { symbols: "NOPE" }) {
+  const { result } = await call(tool, args, () => {
     throw thrown;
   });
   assert.equal(result.isError, true);
@@ -326,22 +364,51 @@ test("a Yahoo error becomes a tool error, not a failed request", async () => {
 test("an error with no hint is passed on as it is", async () => {
   assert.equal(await errorText(new Error("fetch failed")), "Error: fetch failed");
   assert.equal(await errorText("boom"), "Error: boom");
-  assert.equal(await errorText(new TypeError("Bad thing.\n")), "TypeError: Bad thing");
+  assert.equal(await errorText({ message: "odd" }), "Error: odd");
+  assert.equal(await errorText(new TypeError("Did you mean AAPL?\n")), "TypeError: Did you mean AAPL?");
+  assert.equal(await errorText(new Error("")), "Error: No error message.");
 });
 
 test("error text is tidied before the hint is added", async () => {
-  assert.equal(await errorText(new Error("No data found!\r\n")), `Error: No data found. ${SEARCH_HINT}`);
-  const page = Object.assign(new Error("<!DOCTYPE html><title>404 Not Found</title>"), { code: 404 });
-  assert.equal(await errorText(page), "Error: Yahoo answered with an error page (HTTP 404)");
-  assert.equal((await errorText(new Error("x".repeat(1000)))).length, "Error: ".length + 301);
+  assert.equal(await errorText(new Error("No data found!\r\n")), `Error: No data found! ${SEARCH_HINT}`);
+  assert.equal(
+    await errorText(new Error("No set-cookie header present in Yahoo's response.  Something must have changed, please report.")),
+    "Error: No set-cookie header present in Yahoo's response. Yahoo refused to start a session, which is often a rate limit. Tell the user and try again later.",
+  );
+  assert.equal(errorMessage(new Error("x".repeat(1000))).length, 301);
+  assert.equal(errorMessage(new Error("x".repeat(300))).length, 300);
+});
+
+test("a web page from Yahoo is reported as one line, never passed on", async () => {
+  const later = "Yahoo is not serving data right now. Tell the user and try again later.";
+  const pages = [
+    [named("HTTPError", "\n<!DOCTYPE html><title>404 Not Found</title>", { code: 404 }), " (HTTP 404)"],
+    [new Error('Response.ok where we expect JSON, but the response was not parsable.  Response: "<html>consent</html>"'), ""],
+  ];
+  for (const [error, status] of pages) {
+    const text = await errorText(error);
+    assert.equal(text, `${error.name}: Yahoo answered with a web page instead of data${status}. ${later}`);
+  }
+  assert.equal(
+    await errorText(named("HTTPError", "", { code: 503 })),
+    `HTTPError: Yahoo answered with an error and no message (HTTP 503). ${later}`,
+  );
 });
 
 test("unknown symbols get the search hint, one case per wording", () => {
   for (const message of ["Quote not found for symbol: X", "No data found", "Symbol may be DELISTED"]) {
     assert.equal(errorHint(new Error(message)), SEARCH_HINT, message);
   }
-  const invalid = Object.assign(new Error("Failed Yahoo Schema validation"), { name: "FailedYahooValidationError" });
-  assert.match(errorHint(invalid), /unknown symbol or region/);
+});
+
+test("tools that take no symbol are never told to check one", async () => {
+  const invalid = named("FailedYahooValidationError", "Failed Yahoo Schema validation");
+  assert.match(await errorText(invalid), /shape this server expects\. If the symbol may be wrong, check it with search\. Otherwise/);
+  for (const error of [invalid, new Error("No data found")]) {
+    const text = await errorText(error, "screener", { screen: "day_gainers" });
+    assert.doesNotMatch(text, /symbol/, text);
+  }
+  assert.match(await errorText(invalid, "trendingSymbols", {}), /expects\. Otherwise Yahoo has changed something/);
 });
 
 test("rate limits get the rate-limit hint, with or without a status code", () => {
@@ -350,9 +417,18 @@ test("rate limits get the rate-limit hint, with or without a status code", () =>
     new Error("Edge: Too Many Requests"),
     new Error("RATE LIMIT exceeded"),
     new Error("Failed to get crumb, status 429, statusText: "),
+    new Error(`${"x".repeat(310)} Too Many Requests`),
   ];
   for (const error of limited) assert.match(errorHint(error), /rate-limiting .* try again later/, error.message);
-  assert.match(errorHint(new Error("No set-cookie header present in Yahoo's response.")), /often a rate limit/);
+});
+
+test("session failures get a try-later hint", () => {
+  for (const message of ["No set-cookie header present in Yahoo's response.", "No set-cookie header on copyConsentResponse, please report."]) {
+    assert.match(errorHint(new Error(message)), /often a rate limit/, message);
+  }
+  for (const message of ["Invalid Crumb", "Invalid Cookie", "User is unable to access this feature"]) {
+    assert.match(errorHint(new Error(message)), /rejected this server's session/, message);
+  }
 });
 
 test("errors about Yahoo's own endpoints don't blame the symbol", () => {
@@ -372,6 +448,8 @@ test("insights says so when Yahoo has nothing, and only then", async () => {
   for (const value of [
     { symbol: "NOPE", sigDevs: [] },
     { symbol: "NOPE", sigDevs: [], reports: null, instrumentInfo: {} },
+    { symbol: "NOPE" },
+    { symbol: "NOPE", name: "", instrumentInfo: { technicalEvents: {}, keyTechnicals: { provider: "" } } },
   ]) {
     const { result } = await call("insights", { symbol: "NOPE" }, value);
     const out = JSON.parse(result.content[0].text);

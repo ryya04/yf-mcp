@@ -59,14 +59,18 @@ Results are kept small, because every byte lands in the assistant's context:
 Results also say when something is missing rather than leave it out quietly:
 
 - `quote` answers in the order asked, with an error row for each symbol that has no
-  quote, whether unknown or delisted.
+  quote, whether unknown or delisted. A quote Yahoo files under a different symbol
+  comes last.
 - The six statement history modules of `quoteSummary` are mostly empty at Yahoo, which
   sends 0 for five income statement fields it no longer fills. Those zeros are removed,
   and a `note` gives the `fundamentalsTimeSeries` call that has the full statements.
 - `insights` adds a `note` when Yahoo has nothing on a symbol.
-- Errors for an unknown symbol or a rate limit end with what to do next.
+- Errors for an unknown symbol, a rate limit, a rejected session or an answer the
+  library can't read end with what to do next. A web page from Yahoo is reported as
+  one line, not passed on.
 
-The shaping is in [`lib/lean.js`](lib/lean.js).
+The shaping is in [`lib/lean.js`](lib/lean.js), and the error text in
+[`lib/errors.js`](lib/errors.js).
 
 ## Run locally
 
@@ -198,6 +202,10 @@ merge deploys. To upgrade by hand, run `npm install <package>@<version>` and the
 The `quoteSummary` module and `fundamentalsTimeSeries` lists in `lib/tools.js` are
 copied from yahoo-finance2. If an upgrade changes them, a test fails until the lists
 are updated to match.
+
+Most tests use a fake client. `test/real-client.test.js` runs the real yahoo-finance2
+over a fake network instead, because the error hints in `lib/errors.js` depend on the
+library's own wording. An upgrade that rewords its errors fails those tests.
 
 ## Notes
 
