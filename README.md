@@ -77,7 +77,9 @@ claude mcp add yahoo-finance -- npx -y github:ryya04/yf-mcp
 ```
 
 Requests to Yahoo go out from your own connection, which Yahoo rate-limits less than
-cloud servers. From a clone, `node bin/yf-mcp.js` does the same.
+cloud servers. `npx` needs Git installed to fetch from GitHub, and it resolves the
+dependencies itself rather than from `package-lock.json`. For the exact pinned versions,
+clone the repo, run `npm ci`, and point your client at `node /path/to/yf-mcp/bin/yf-mcp.js`.
 
 ## How access works
 
@@ -88,8 +90,8 @@ secret path:
 https://<your-project>.vercel.app/api/mcp/<MCP_SECRET>
 ```
 
-On Docker or Node the path is `/mcp/<MCP_SECRET>` instead. Any other path returns
-404. Treat the full URL like a password: anyone who has it can use your server.
+On Docker or Node the path is `/mcp/<MCP_SECRET>` instead. Any other path, or a wrong
+secret, returns 404. Treat the full URL like a password: anyone who has it can use your server.
 
 ## Deploy to Vercel
 
@@ -127,6 +129,8 @@ MCP_SECRET=<MCP_SECRET> npm start
 
 Either way the endpoint is `http://<host>:3000/mcp/<MCP_SECRET>`, and
 `?check=AAPL` on it returns a JSON quote. `PORT` and `HOST` change where it listens.
+Plain Node listens on `127.0.0.1` (this machine only) unless you set `HOST=0.0.0.0`;
+the Docker image sets that for you.
 Most hosts that take a Dockerfile (Render, Fly.io, Railway, Cloud Run) only need
 `MCP_SECRET` set. Put it behind HTTPS before you use it from another machine, since
 the secret is in the URL.

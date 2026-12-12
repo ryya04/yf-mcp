@@ -14,7 +14,7 @@ if (args.includes("--help") || args.includes("-h")) {
 Environment for --http:
   MCP_SECRET  required, a long random string (openssl rand -hex 32)
   PORT        default 3000
-  HOST        default 0.0.0.0`);
+  HOST        default 127.0.0.1 (this machine only); 0.0.0.0 listens on all interfaces`);
   process.exit(0);
 }
 
@@ -28,13 +28,18 @@ if (args.includes("--http")) {
     process.exit(1);
   }
   const client = createClient();
-  const handle = createHandler({
+  const handleSecret = createHandler({
     getSecret: () => process.env.MCP_SECRET,
     mcp: createMcpHandler({ client }),
     client,
   });
+  // Only /mcp/<secret> is served; every other path is a 404.
+  const handle = (request) =>
+    /^\/mcp\/[^/]+$/.test(new URL(request.url).pathname)
+      ? handleSecret(request)
+      : new Response("Not Found", { status: 404 });
   const port = Number(process.env.PORT ?? 3000);
-  const host = process.env.HOST ?? "0.0.0.0";
+  const host = process.env.HOST ?? "127.0.0.1";
   const server = createNodeServer(handle);
   server.listen(port, host, () => {
     console.error(`yf-mcp listening on http://${host}:${port}/mcp/<MCP_SECRET>`);

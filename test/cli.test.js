@@ -63,3 +63,32 @@ test("--http without MCP_SECRET exits with a clear message", { timeout: 20000 },
   assert.equal(code, 1);
   assert.match(err, /MCP_SECRET is not set/);
 });
+
+test("--http serves only /mcp/<secret>, on 127.0.0.1 by default", { timeout: 20000 }, async () => {
+  const port = 30000 + Math.floor(Math.random() * 20000);
+  const env = { ...process.env, MCP_SECRET: "cli-secret", PORT: String(port) };
+  delete env.HOST;
+  const child = spawn(process.execPath, [BIN, "--http"], { env });
+  let err = "";
+  child.stderr.on("data", (d) => (err += d));
+  try {
+    for (let i = 0; i < 50 && !err.includes("listening"); i++) await new Promise((r) => setTimeout(r, 100));
+    assert.match(err, /listening on http:\/\/127\.0\.0\.1:/);
+    const base = `http://127.0.0.1:${port}`;
+    const list = (path) =>
+      fetch(base + path, {
+        method: "POST",
+        headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+    const ok = await list("/mcp/cli-secret");
+    assert.equal(ok.status, 200);
+    assert.ok((await ok.json()).result.tools.some((t) => t.name === "quote"));
+    for (const path of ["/other/cli-secret", "/cli-secret", "/mcp/x/cli-secret", "/mcp/wrong"]) {
+      const res = await list(path);
+      assert.equal(res.status, 404, path);
+    }
+  } finally {
+    child.kill();
+  }
+});

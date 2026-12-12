@@ -78,3 +78,26 @@ test("a body over 1 MB is refused with 413", async () => {
     await close();
   }
 });
+
+test("a malformed Host header still reaches the handler", async () => {
+  let path;
+  const { base, close } = await serve(async (req) => {
+    path = new URL(req.url).pathname;
+    return new Response("ok");
+  });
+  try {
+    const { request } = await import("node:http");
+    const status = await new Promise((resolve, reject) => {
+      const r = request(`${base}/mcp/abc`, { headers: { host: "bad host:x" } }, (res) => {
+        res.resume();
+        resolve(res.statusCode);
+      });
+      r.on("error", reject);
+      r.end();
+    });
+    assert.equal(status, 200);
+    assert.equal(path, "/mcp/abc");
+  } finally {
+    await close();
+  }
+});
