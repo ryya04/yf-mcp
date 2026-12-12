@@ -81,6 +81,10 @@ cloud servers. `npx` needs Git installed to fetch from GitHub, and it resolves t
 dependencies itself rather than from `package-lock.json`. For the exact pinned versions,
 clone the repo, run `npm ci`, and point your client at `node /path/to/yf-mcp/bin/yf-mcp.js`.
 
+To stay on a released version instead of the latest `main`, add the tag, for example
+`npx -y github:ryya04/yf-mcp#v1.0.0`. Releases are listed on the
+[Releases page](https://github.com/ryya04/yf-mcp/releases).
+
 ## How access works
 
 The hosted versions (Vercel, Docker, Node) have no login. The endpoint lives at a

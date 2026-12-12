@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const BIN = fileURLToPath(new URL("../bin/yf-mcp.js", import.meta.url));
@@ -41,6 +42,8 @@ test("stdio mode answers initialize and lists the tools", { timeout: 20000 }, as
       params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "0" } },
     });
     assert.equal(init.result.serverInfo.name, "yf-mcp");
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    assert.equal(init.result.serverInfo.version, pkg.version, "lib/server.js version must match package.json");
     await send({ jsonrpc: "2.0", method: "notifications/initialized" });
     const list = await send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const names = list.result.tools.map((t) => t.name);
