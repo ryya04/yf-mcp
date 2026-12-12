@@ -98,6 +98,17 @@ test("quoteSummary defaults to price and summaryDetail and drops repeats", async
   assert.deepEqual(calls[0].args, ["AAPL", { modules: ["assetProfile"] }]);
 });
 
+test("quoteSummary cuts lists to maxItems, 20 by default", async () => {
+  const value = { upgradeDowngradeHistory: { history: Array.from({ length: 50 }, (_, i) => ({ i })) } };
+  const args = { symbol: "AAPL", modules: ["upgradeDowngradeHistory"] };
+  let { result } = await call("quoteSummary", args, value);
+  assert.equal(JSON.parse(result.content[0].text).upgradeDowngradeHistory.history.length, 20);
+  ({ result } = await call("quoteSummary", { ...args, maxItems: 50 }, value));
+  const all = JSON.parse(result.content[0].text);
+  assert.equal(all.upgradeDowngradeHistory.history.length, 50);
+  assert.equal(all.note, undefined);
+});
+
 test("quoteSummary rejects an unknown module before calling Yahoo", async () => {
   const { result, calls } = await call("quoteSummary", { symbol: "AAPL", modules: ["prices"] });
   assert.equal(result.isError, true);

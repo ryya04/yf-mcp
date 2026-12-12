@@ -259,3 +259,15 @@ test("shapeQuoteSummary removes the false zeros from statement modules and says 
   assert.match(out.note, /incomeStatementHistory\. Zeros .* fundamentalsTimeSeries/);
   assert.equal(shapeQuoteSummary({ price: { maxAge: 1, regularMarketPrice: 5 } }).note, undefined);
 });
+
+test("shapeQuoteSummary cuts long lists and says which", () => {
+  const transactions = Array.from({ length: 30 }, (_, i) => ({ shares: i }));
+  const out = shapeQuoteSummary(
+    { insiderTransactions: { transactions }, earningsTrend: { trend: [{ period: "0q" }] } },
+    20,
+  );
+  assert.equal(out.insiderTransactions.transactions.length, 20);
+  assert.equal(out.insiderTransactions.transactions[0].shares, 0);
+  assert.equal(out.earningsTrend.trend.length, 1);
+  assert.match(out.note, /insiderTransactions\.transactions \(20 of 30\)\. Raise maxItems/);
+});
