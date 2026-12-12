@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   QUOTE_FIELDS,
+  STATEMENT_MODULES,
   clean,
   dropMaxAge,
   formatDate,
@@ -252,28 +253,58 @@ test("chart through the server returns a compact table", async () => {
   });
 });
 
-test("shapeQuoteSummary removes the false zeros from statement modules and says so", () => {
-  const out = shapeQuoteSummary({
-    incomeStatementHistory: {
-      maxAge: 86400,
-      incomeStatementHistory: [{ maxAge: 1, endDate: day(1), totalRevenue: 100, costOfRevenue: 0, ebit: 0 }],
+test("shapeQuoteSummary removes only the zeros Yahoo no longer fills, and gives the next call", () => {
+  const out = shapeQuoteSummary(
+    {
+      incomeStatementHistory: {
+        maxAge: 86400,
+        incomeStatementHistory: [
+          { maxAge: 1, endDate: day(1), totalRevenue: 0, netIncome: -5, costOfRevenue: 0, ebit: 0, grossProfit: 7 },
+        ],
+      },
+      financialData: { maxAge: 86400, totalDebt: 0, ebit: 0, currentPrice: 5 },
     },
-    financialData: { maxAge: 86400, totalDebt: 0, currentPrice: 5 },
+    { symbol: "AAPL" },
+  );
+  assert.deepEqual(out.incomeStatementHistory, {
+    incomeStatementHistory: [{ endDate: day(1), totalRevenue: 0, netIncome: -5, grossProfit: 7 }],
   });
-  assert.deepEqual(out.incomeStatementHistory, { incomeStatementHistory: [{ endDate: day(1), totalRevenue: 100 }] });
-  assert.deepEqual(out.financialData, { totalDebt: 0, currentPrice: 5 });
-  assert.match(out.note, /incomeStatementHistory\. Zeros .* fundamentalsTimeSeries/);
-  assert.equal(shapeQuoteSummary({ price: { maxAge: 1, regularMarketPrice: 5 } }).note, undefined);
+  assert.deepEqual(out.financialData, { totalDebt: 0, ebit: 0, currentPrice: 5 });
+  assert.match(out.note, /^incomeStatementHistory: mostly empty at Yahoo\. Fields .* were removed\./);
+  assert.match(out.note, /fundamentalsTimeSeries with symbol "AAPL", statement "financials", type "annual" and a period1 such as "\d{4}-01-01"\.$/);
+  assert.equal(shapeQuoteSummary({ price: { maxAge: 1, regularMarketPrice: 0 } }).note, undefined);
 });
 
-test("shapeQuoteSummary cuts long lists and says which", () => {
+test("shapeQuoteSummary notes every statement module, and mentions zeros only when it removed some", () => {
+  for (const [module, [statement, type]] of Object.entries(STATEMENT_MODULES)) {
+    const out = shapeQuoteSummary({ [module]: { rows: [{ ebit: 0, a: null, b: false, c: "" }] } });
+    assert.deepEqual(out[module], { rows: [{ a: null, b: false, c: "" }] }, module);
+    assert.match(out.note, new RegExp(`^${module}: .* were removed.* statement "${statement}", type "${type}" `), module);
+  }
+  const { note } = shapeQuoteSummary({
+    balanceSheetHistory: { balanceSheetStatements: [{ endDate: day(1) }] },
+    cashflowStatementHistoryQuarterly: { cashflowStatements: [{ netIncome: 0 }] },
+  });
+  assert.doesNotMatch(note, /removed/);
+  assert.match(note, /statement "balance-sheet" or "cash-flow", type "annual" or "quarterly" /);
+});
+
+test("shapeQuoteSummary cuts long lists and names each once", () => {
   const transactions = Array.from({ length: 30 }, (_, i) => ({ shares: i }));
+  const filings = Array.from({ length: 3 }, (_, i) => ({ exhibits: Array.from({ length: 22 + i }, () => ({})) }));
   const out = shapeQuoteSummary(
-    { insiderTransactions: { transactions }, earningsTrend: { trend: [{ period: "0q" }] } },
-    20,
+    { insiderTransactions: { transactions }, secFilings: { filings }, earningsTrend: { trend: [{ period: "0q" }] } },
+    { maxItems: 20 },
   );
   assert.equal(out.insiderTransactions.transactions.length, 20);
   assert.equal(out.insiderTransactions.transactions[0].shares, 0);
+  assert.deepEqual(out.secFilings.filings.map((f) => f.exhibits.length), [20, 20, 20]);
   assert.equal(out.earningsTrend.trend.length, 1);
-  assert.match(out.note, /insiderTransactions\.transactions \(20 of 30\)\. Raise maxItems/);
+  assert.equal(
+    out.note,
+    "Showing the first 20 items of each longer list; full lengths: insiderTransactions.transactions (30), secFilings.filings[].exhibits (24). Raise maxItems (up to 500) for more.",
+  );
+  const most = shapeQuoteSummary({ m: { list: Array.from({ length: 501 }, () => 1) } }, { maxItems: 500 });
+  assert.doesNotMatch(most.note, /Raise/);
+  assert.equal(transactions.length, 30);
 });
