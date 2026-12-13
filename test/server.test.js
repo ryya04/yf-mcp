@@ -56,6 +56,7 @@ test("lists the expected tools, all read-only", async () => {
       "quoteSummary",
       "chart",
       "showChart",
+      "showChartData",
       "historical",
       "options",
       "trendingSymbols",

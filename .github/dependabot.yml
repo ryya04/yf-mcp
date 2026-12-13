@@ -7,8 +7,14 @@ updates:
       day: monday
       time: "06:00"
       timezone: Asia/Tokyo
+    # Two pull requests: an esbuild update changes the built chart, which has
+    # to be rebuilt by hand, and should not hold up what the server runs on.
     groups:
       npm:
+        dependency-type: production
+        patterns: ["*"]
+      npm-dev:
+        dependency-type: development
         patterns: ["*"]
     commit-message:
       prefix: build

@@ -11,25 +11,32 @@ The tokens are in [`tokens.css`](tokens.css); every widget starts from them.
    token names the host variable first and our fallback second, so a client that sends
    nothing still gets a complete light and dark theme. The page background is
    transparent inline, so the widget sits on the conversation, not in a box.
-2. **Colour means data.** No decorative colour. Marks are drawn in the text ink. The
-   only hues are `--yf-up` and `--yf-down`, used for direction: the change figure,
-   candles and their volume bars. Up is green and down is red; for Japanese, Chinese and
-   Korean readers it is the other way round (`data-updown="red-up"`). Direction is never
-   colour alone: the change has a sign and an arrow, a candle has its shape.
+2. **Colour means data.** No decorative colour. The only hues are `--yf-up` and
+   `--yf-down`, used for direction: the change figure, and the price line with the wash
+   under it, which take the colour of the change the chart shows. A measured stretch
+   takes the colour of its own change. Everything else is drawn in the text inks,
+   including trading outside regular hours. Up is green and down is red; for Japanese,
+   Chinese and Korean readers it is the other way round (`data-updown="red-up"`).
+   Direction is never colour alone: every change has a sign and an arrow beside it.
 3. **Text wears text ink.** Three inks (`--yf-ink`, `-2`, `-3`) and three sizes (28, 14,
    12 px; the canvas uses 11 px for axis labels). Values are stronger than their labels.
-   Numbers are tabular, in the reader's locale, with the currency named once and no more
-   decimals than Yahoo's price hint.
+   Numbers are tabular, in the reader's locale, with the currency named once and the
+   decimals of Yahoo's price hint (four for a price under 1, which two would show as
+   0.00). Words are English or Japanese; digits are Latin in every locale, to match.
 4. **Lines and space.** Hairlines for axes and guides, horizontal guides only, no frame
    around the plot. Spacing is a 4 px scale (`--yf-1` … `--yf-6`). The price line is
-   1.75 px; a marker is a dot with a ring of the surface colour.
+   1.75 px, a smooth curve through every price that is level at each peak and trough, so
+   it never shows a price that was not there. A marker is a dot with a ring of the
+   surface colour.
 5. **Controls are text.** A button is its label; the active one gets a quiet fill
    (`--yf-wash`). Hit targets are at least 32 px, with a visible focus ring. Filters sit
-   in one row above the plot.
+   in one row above the plot, which scrolls sideways before it wraps.
 6. **Motion.** 150 ms fades for loading and nothing else; none under
    `prefers-reduced-motion`.
 7. **States.** Loading keeps the last chart, dimmed. An error is one calm sentence and a
-   Retry button, and leaves the last chart in place when there is one. No data says so.
+   Retry button, and leaves the last chart in place when there is one. No data, or a
+   single price, says so. Every row has its height from the first paint, so the widget
+   does not grow as its parts arrive.
 8. **One axis.** A chart has one value scale. A second measure gets its own band (volume)
    or its own chart.
 

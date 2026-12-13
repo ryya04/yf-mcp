@@ -7,11 +7,13 @@ const AXIS_H = 24; // room for the time labels
 const LABEL_PX = 11;
 const half = (v) => Math.round(v) + 0.5; // a 1px line on the pixel grid
 
-// view: { width, height, dpr, series, mode, hover, colors, font, format,
-//         interval, timeZone, showBaseline }
-// Returns the geometry the pointer code needs: { left, width, n }.
+// view: { width, height, dpr, series, dir, hover, select, colors, font,
+//         format, interval, timeZone, showBaseline }
+// `dir` is the sign of the change the chart shows: it colours the line.
+// `select` is a measured stretch, { from, to, dir } in bar positions.
+// Returns the geometry the pointer code needs: { left, width, n, ... }.
 export function draw(canvas, view) {
-  const { width, height, dpr, series, mode, colors, format } = view;
+  const { width, height, dpr, series, colors, format } = view;
   canvas.width = Math.max(1, Math.round(width * dpr));
   canvas.height = Math.max(1, Math.round(height * dpr));
   const ctx = canvas.getContext("2d");
@@ -25,7 +27,7 @@ export function draw(canvas, view) {
 
   // Price scale, and a right gutter just wide enough for its labels.
   const extra = view.showBaseline ? [series.baseline] : [];
-  const [lo, hi] = priceDomain(series, mode, extra);
+  const [lo, hi] = priceDomain(series, extra);
   const top = 8;
   const bottom = height - AXIS_H;
   const volumeH = series.hasVolume ? Math.max(28, Math.round((bottom - top) * 0.16)) : 0;
@@ -61,13 +63,8 @@ export function draw(canvas, view) {
     for (let i = 0; i < n; i++) {
       if (!series.v[i]) continue;
       const h = Math.max(1, (series.v[i] / max) * volumeH);
-      if (mode === "candles") {
-        ctx.globalAlpha = 0.45;
-        ctx.fillStyle = series.c[i] >= series.o[i] ? colors.up : colors.down;
-      } else {
-        ctx.globalAlpha = 0.3;
-        ctx.fillStyle = colors.ink3;
-      }
+      ctx.globalAlpha = 0.3;
+      ctx.fillStyle = colors.ink3;
       ctx.fillRect(Math.round(x(i) - w / 2), bottom - h, w, h);
     }
     ctx.globalAlpha = 1;
@@ -86,52 +83,42 @@ export function draw(canvas, view) {
     ctx.restore();
   }
 
-  if (mode === "candles") {
-    const w = Math.max(1, Math.min(14, Math.floor(step * 0.7)));
-    for (let i = 0; i < n; i++) {
-      const up = series.c[i] >= series.o[i];
-      const cx = Math.round(x(i));
-      ctx.fillStyle = up ? colors.up : colors.down;
-      const yh = y(series.h[i]);
-      const yl = y(series.l[i]);
-      ctx.fillRect(cx, Math.round(yh), 1, Math.max(1, Math.round(yl) - Math.round(yh)));
-      const yo = y(series.o[i]);
-      const yc = y(series.c[i]);
-      const bodyTop = Math.round(Math.min(yo, yc));
-      ctx.fillRect(cx - Math.floor(w / 2), bodyTop, w, Math.max(1, Math.round(Math.max(yo, yc)) - bodyTop));
-    }
-  } else {
-    // One neutral line, with a faint wash under it.
+  // The line takes the colour of the change it shows, with a wash of it
+  // underneath. Trading outside regular hours is drawn in grey, without one.
+  const py = series.c.map(y);
+  const slopes = tangents(py);
+  const path = (from, to) => curve(ctx, x, py, slopes, from, to);
+  const r0 = series.r0;
+  const r1 = series.r1;
+  const tone = view.dir > 0 ? colors.up : view.dir < 0 ? colors.down : colors.ink;
+  if (r1 > r0) {
     ctx.beginPath();
-    for (let i = 0; i < n; i++) {
-      if (i === 0) ctx.moveTo(x(i), y(series.c[i]));
-      else ctx.lineTo(x(i), y(series.c[i]));
-    }
-    if (n > 1) {
-      ctx.save();
-      ctx.lineTo(x(n - 1), priceBottom);
-      ctx.lineTo(x(0), priceBottom);
-      ctx.closePath();
-      const wash = ctx.createLinearGradient(0, top, 0, priceBottom);
-      wash.addColorStop(0, withAlpha(colors.ink, 0.1));
-      wash.addColorStop(1, withAlpha(colors.ink, 0));
-      ctx.fillStyle = wash;
-      ctx.fill();
-      ctx.restore();
-      ctx.beginPath();
-      for (let i = 0; i < n; i++) {
-        if (i === 0) ctx.moveTo(x(i), y(series.c[i]));
-        else ctx.lineTo(x(i), y(series.c[i]));
-      }
-    }
-    ctx.lineWidth = 1.75;
-    ctx.lineJoin = "round";
-    ctx.lineCap = "round";
-    ctx.strokeStyle = colors.ink;
-    ctx.stroke();
-    // The last price, marked.
-    dot(ctx, x(n - 1), y(series.c[n - 1]), 3, colors.ink, colors.bg);
+    path(r0, r1);
+    ctx.lineTo(x(r1), priceBottom);
+    ctx.lineTo(x(r0), priceBottom);
+    ctx.closePath();
+    const wash = ctx.createLinearGradient(0, top, 0, priceBottom);
+    wash.addColorStop(0, withAlpha(tone, 0.22));
+    wash.addColorStop(1, withAlpha(tone, 0));
+    ctx.fillStyle = wash;
+    ctx.fill();
   }
+  ctx.lineWidth = 1.75;
+  ctx.lineJoin = "round";
+  ctx.lineCap = "round";
+  for (const [from, to, stroke] of [
+    [0, r0, colors.ink3],
+    [r1, n - 1, colors.ink3],
+    [r0, r1, tone],
+  ]) {
+    if (to <= from) continue;
+    ctx.beginPath();
+    path(from, to);
+    ctx.strokeStyle = stroke;
+    ctx.stroke();
+  }
+  // The last price, marked.
+  dot(ctx, x(n - 1), py[n - 1], 3, r1 === n - 1 ? tone : colors.ink3, colors.bg);
 
   // Time axis.
   ctx.lineWidth = 1;
@@ -157,10 +144,14 @@ export function draw(canvas, view) {
 
   // Dividends and splits: small marks on the axis. A ring is a dividend, a
   // filled dot a split; the tooltip says which.
-  const markR = series.events.size > 12 ? 2 : 3.5;
+  // Dividends too many to tell apart are left to the tooltip.
+  const dividends = [...series.events.values()].filter((list) => !list.some((e) => e.kind === "split")).length;
+  const crowded = dividends * 16 > plotW;
+  const markR = 3.5;
   for (const [index, list] of series.events) {
     const cx = x(index);
     const split = list.some((e) => e.kind === "split");
+    if (!split && crowded) continue;
     ctx.beginPath();
     ctx.arc(cx, half(bottom), markR, 0, Math.PI * 2);
     ctx.fillStyle = split ? colors.ink2 : colors.bg;
@@ -170,8 +161,34 @@ export function draw(canvas, view) {
     ctx.stroke();
   }
 
+  // A measured stretch: its two ends, and a wash of the direction's colour
+  // between them.
+  const select = view.select;
+  const hover = select ? undefined : view.hover;
+  if (select && select.from >= 0 && select.to < n && select.from < select.to) {
+    const tone = select.dir > 0 ? colors.up : select.dir < 0 ? colors.down : colors.ink3;
+    ctx.fillStyle = withAlpha(tone, 0.26);
+    ctx.beginPath();
+    path(select.from, select.to);
+    ctx.lineTo(x(select.to), priceBottom);
+    ctx.lineTo(x(select.from), priceBottom);
+    ctx.closePath();
+    ctx.fill();
+    ctx.save();
+    ctx.setLineDash([2, 3]);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = colors.ink2;
+    for (const i of [select.from, select.to]) {
+      ctx.beginPath();
+      ctx.moveTo(half(x(i)), top);
+      ctx.lineTo(half(x(i)), bottom);
+      ctx.stroke();
+    }
+    ctx.restore();
+    for (const i of [select.from, select.to]) dot(ctx, x(i), py[i], 4, tone, colors.bg);
+  }
+
   // Crosshair.
-  const hover = view.hover;
   if (Number.isInteger(hover) && hover >= 0 && hover < n) {
     const cx = half(x(hover));
     ctx.lineWidth = 1;
@@ -180,10 +197,37 @@ export function draw(canvas, view) {
     ctx.moveTo(cx, top);
     ctx.lineTo(cx, bottom);
     ctx.stroke();
-    if (mode !== "candles") dot(ctx, x(hover), y(series.c[hover]), 4, colors.ink, colors.bg);
+    dot(ctx, x(hover), py[hover], 4, hover >= r0 && hover <= r1 ? tone : colors.ink3, colors.bg);
   }
 
-  return { left, width: plotW, n, top, bottom, x, y };
+  return { left, width: plotW, n, top, bottom, priceBottom, x, y };
+}
+
+// The line is drawn as a smooth curve through every price. These are the
+// slopes it passes each point with (bars are evenly spaced, so in y per
+// bar): level at a peak or a trough, so the curve never rises above or dips
+// below the prices it joins.
+export function tangents(py) {
+  const n = py.length;
+  const m = new Array(n).fill(0);
+  if (n < 2) return m;
+  m[0] = py[1] - py[0];
+  m[n - 1] = py[n - 1] - py[n - 2];
+  for (let i = 1; i < n - 1; i++) {
+    const before = py[i] - py[i - 1];
+    const after = py[i + 1] - py[i];
+    m[i] = before * after > 0 ? (2 * before * after) / (before + after) : 0;
+  }
+  return m;
+}
+
+// Adds the curve from bar `from` to bar `to` to the current path.
+function curve(ctx, x, py, m, from, to) {
+  ctx.moveTo(x(from), py[from]);
+  for (let i = from; i < to; i++) {
+    const third = (x(i + 1) - x(i)) / 3;
+    ctx.bezierCurveTo(x(i) + third, py[i] + m[i] / 3, x(i + 1) - third, py[i + 1] - m[i + 1] / 3, x(i + 1), py[i + 1]);
+  }
 }
 
 // A marker with a ring of the surface colour, so it reads over the line.

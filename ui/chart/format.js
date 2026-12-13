@@ -4,13 +4,7 @@ import { isIntraday, safeTimeZone } from "./time.js";
 
 const STRINGS = {
   en: {
-    line: "Line",
-    candles: "Candles",
-    chartType: "Chart type",
     range: "Range",
-    open: "Open",
-    high: "High",
-    low: "Low",
     close: "Close",
     volume: "Volume",
     prevClose: "Prev close",
@@ -21,13 +15,21 @@ const STRINGS = {
     noData: "Yahoo has no prices for this range.",
     failed: "Couldn't load this range.",
     cancelled: "The request was cancelled.",
-    asOf: "As of",
+    onePrice: "Yahoo has only one price for this range.",
+    asOf: (when) => `As of ${when}`,
     source: "Yahoo Finance",
     delayed: "Prices may be delayed",
     expand: "Full screen",
     collapse: "Exit full screen",
-    chartOf: "Price chart of",
-    keys: "Use the left and right arrow keys to read prices.",
+    chart: "chart",
+    chartOf: (name) => `Price chart of ${name}.`,
+    keys: "Use the left and right arrow keys to read prices. Press Space to measure the change from a point.",
+    measureFrom: (when) => `Measuring from ${when}. Move with the arrow keys.`,
+    since: (when) => `since ${when}`,
+    day24: "past 24 hours",
+    afterHours: "After hours",
+    preMarket: "Pre-market",
+    marketCap: (value) => `${value} MC`,
     ranges: { "1d": "1D", "5d": "5D", "1mo": "1M", "3mo": "3M", "6mo": "6M", ytd: "YTD", "1y": "1Y", "5y": "5Y", max: "Max" },
     spans: {
       "1d": "today",
@@ -38,17 +40,10 @@ const STRINGS = {
       ytd: "year to date",
       "1y": "past year",
       "5y": "past 5 years",
-      max: "all time",
     },
   },
   ja: {
-    line: "ライン",
-    candles: "ローソク足",
-    chartType: "チャートの種類",
     range: "期間",
-    open: "始値",
-    high: "高値",
-    low: "安値",
     close: "終値",
     volume: "出来高",
     prevClose: "前日終値",
@@ -59,13 +54,21 @@ const STRINGS = {
     noData: "この期間の価格データはありません。",
     failed: "この期間を読み込めませんでした。",
     cancelled: "リクエストはキャンセルされました。",
-    asOf: "更新",
+    onePrice: "この期間の価格は1件のみです。",
+    asOf: (when) => `${when}時点`,
     source: "Yahoo Finance",
     delayed: "価格は遅延している場合があります",
     expand: "全画面表示",
     collapse: "全画面表示を終了",
-    chartOf: "価格チャート：",
-    keys: "左右の矢印キーで価格を確認できます。",
+    chart: "チャート",
+    chartOf: (name) => `${name}の価格チャート。`,
+    keys: "左右の矢印キーで価格を確認できます。スペースキーで、その点からの変化を測れます。",
+    measureFrom: (when) => `${when}から計測中。矢印キーで移動します。`,
+    since: (when) => `${when}以降`,
+    day24: "過去24時間",
+    afterHours: "時間外",
+    preMarket: "プレマーケット",
+    marketCap: (value) => `時価総額 ${value}`,
     ranges: { "1d": "1日", "5d": "5日", "1mo": "1か月", "3mo": "3か月", "6mo": "6か月", ytd: "年初来", "1y": "1年", "5y": "5年", max: "最大" },
     spans: {
       "1d": "当日",
@@ -76,13 +79,18 @@ const STRINGS = {
       ytd: "年初来",
       "1y": "過去1年",
       "5y": "過去5年",
-      max: "全期間",
     },
   },
 };
 
+// The language the words are in: the reader's if there is a translation,
+// else English. Numbers and dates follow the locale either way.
+export function language(locale) {
+  return /^ja\b/i.test(String(locale ?? "")) ? "ja" : "en";
+}
+
 export function strings(locale) {
-  return /^ja\b/i.test(String(locale ?? "")) ? STRINGS.ja : STRINGS.en;
+  return STRINGS[language(locale)];
 }
 
 // East Asian markets show a rise in red and a fall in green.
@@ -112,12 +120,12 @@ export function makeFormat({ locale, timeZone, interval, priceHint }) {
   const cache = new Map();
   const number = (options) => {
     const key = JSON.stringify(options);
-    if (!cache.has(key)) cache.set(key, new Intl.NumberFormat(loc, options));
+    if (!cache.has(key)) cache.set(key, new Intl.NumberFormat(loc, { numberingSystem: "latn", ...options }));
     return cache.get(key);
   };
   const date = (options) => {
     const key = `d${JSON.stringify(options)}`;
-    if (!cache.has(key)) cache.set(key, new Intl.DateTimeFormat(loc, { timeZone: tz, ...options }));
+    if (!cache.has(key)) cache.set(key, new Intl.DateTimeFormat(loc, { timeZone: tz, numberingSystem: "latn", ...options }));
     return cache.get(key);
   };
   const fixed = (v, d, sign) =>
@@ -132,7 +140,15 @@ export function makeFormat({ locale, timeZone, interval, priceHint }) {
       Number.isFinite(v)
         ? number({ style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }).format(v)
         : "",
-    volume: (v) => number({ notation: "compact", maximumFractionDigits: 2 }).format(v),
+    volume: (v) => number({ notation: "compact", maximumSignificantDigits: 3 }).format(v),
+    // A market value, short: "$3.1T".
+    cap: (v, currency) => {
+      try {
+        return number({ style: "currency", currency, notation: "compact", maximumSignificantDigits: 3 }).format(v);
+      } catch {
+        return number({ notation: "compact", maximumSignificantDigits: 3 }).format(v);
+      }
+    },
     amount: (v) => number({ maximumFractionDigits: 4 }).format(v),
     // The moment or day a bar stands for, in the tooltip.
     bar: (seconds) => {
@@ -148,6 +164,22 @@ export function makeFormat({ locale, timeZone, interval, priceHint }) {
       if (level === "day") return date({ month: "short", day: "numeric" }).format(ms);
       if (level === "month") return date({ month: "short" }).format(ms);
       return date({ year: "numeric" }).format(ms);
+    },
+    // From one bar to another, for a measured stretch: "Dec 11, 11:50 – 13:50".
+    between: (from, to) => {
+      const options = intraday
+        ? { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }
+        : interval === "1mo" || interval === "3mo"
+          ? { year: "numeric", month: "short" }
+          : { year: "numeric", month: "short", day: "numeric" };
+      return date(options).formatRange(from * 1000, to * 1000);
+    },
+    day: (seconds) => date({ weekday: "short", month: "short", day: "numeric" }).format(seconds * 1000),
+    month: (seconds) => date({ year: "numeric", month: "short" }).format(seconds * 1000),
+    // Whether two moments fall on the same day at the exchange.
+    sameDay: (a, b) => {
+      const key = date({ year: "numeric", month: "numeric", day: "numeric" });
+      return key.format(a * 1000) === key.format(b * 1000);
     },
     asOf: (seconds) =>
       date({ month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" }).format(seconds * 1000),

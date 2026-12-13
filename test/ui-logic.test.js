@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { META_KEY, changeAt, errorLine, readResult, toSeries } from "../ui/chart/data.js";
-import { withAlpha } from "../ui/chart/draw.js";
-import { makeFormat, priceDecimals, redMeansUp, strings } from "../ui/chart/format.js";
+import { META_KEY, changeAt, changeBetween, errorLine, readResult, toSeries } from "../ui/chart/data.js";
+import { tangents, withAlpha } from "../ui/chart/draw.js";
+import { language, makeFormat, priceDecimals, redMeansUp, strings } from "../ui/chart/format.js";
 import { barX, indexAt, niceTicks, priceDomain } from "../ui/chart/scale.js";
 import { timeTicks, zonedParts } from "../ui/chart/time.js";
 import { RANGE_NAMES } from "../lib/show-chart.js";
@@ -25,21 +25,40 @@ test("chart ui: price ticks are round numbers inside the range", () => {
     assert.ok(ticks.length >= 2 && ticks.length <= count + 2, `${min}..${max}: ${ticks.length} ticks`);
     assert.ok(ticks.every((t) => t >= min && t <= max), `${min}..${max}: ${ticks}`);
   }
+  // Never just two labels where a finer round step fits.
+  assert.deepEqual(niceTicks(127, 362, 2).ticks, [150, 200, 250, 300, 350]);
+  assert.ok(niceTicks(127, 362, 2).ticks.length >= 3);
   assert.deepEqual(niceTicks(5, 5).ticks, []);
   assert.deepEqual(niceTicks(NaN, 5).ticks, []);
 });
 
-test("chart ui: the price range leaves room, and covers highs and lows only for candles", () => {
-  const data = { n: 3, c: [10, 12, 11], h: [15, 13, 12], l: [9, 5, 10] };
-  const [lo, hi] = priceDomain(data, "line");
+test("chart ui: the price range leaves room around the closes", () => {
+  const data = { n: 3, c: [10, 12, 11] };
+  const [lo, hi] = priceDomain(data);
   assert.ok(lo < 10 && lo > 9.5 && hi > 12 && hi < 12.5);
-  const [clo, chi] = priceDomain(data, "candles");
-  assert.ok(clo < 5 && chi > 15);
-  const [blo] = priceDomain(data, "line", [8]);
+  const [blo] = priceDomain(data, [8]);
   assert.ok(blo < 8, "the previous close stays in view");
-  const [flat0, flat1] = priceDomain({ n: 2, c: [50, 50], h: [50, 50], l: [50, 50] }, "line");
+  const [flat0, flat1] = priceDomain({ n: 2, c: [50, 50] });
   assert.ok(flat0 < 50 && flat1 > 50, "a flat series still has a range");
-  assert.deepEqual(priceDomain({ n: 0, c: [], h: [], l: [] }, "line"), [0, 1]);
+  assert.deepEqual(priceDomain({ n: 0, c: [] }), [0, 1]);
+});
+
+test("chart ui: the smooth line never rises above or dips below the prices it joins", () => {
+  // Level at every peak and trough, so no curve overshoots a turning point.
+  assert.deepEqual(tangents([0, 10, 0, 0, 5]), [10, 0, 0, 0, 5]);
+  // On a steady climb the slope is the climb.
+  assert.deepEqual(tangents([0, 2, 4, 6]), [2, 2, 2, 2]);
+  // Between a gentle and a steep step the slope is at most three times the
+  // gentler one, which keeps the curve between its two points.
+  for (const ys of [[0, 1, 100], [0, 99, 100], [5, 4, -50, -51]]) {
+    const m = tangents(ys);
+    for (let i = 0; i < ys.length - 1; i++) {
+      const step = ys[i + 1] - ys[i];
+      assert.ok(Math.abs(m[i]) <= 3 * Math.abs(step) + 1e-9 && Math.abs(m[i + 1]) <= 3 * Math.abs(step) + 1e-9, `${ys} at ${i}`);
+    }
+  }
+  assert.deepEqual(tangents([7]), [0]);
+  assert.deepEqual(tangents([]), []);
 });
 
 test("chart ui: bars share the width evenly and the pointer finds its bar", () => {
@@ -109,10 +128,10 @@ const PAYLOAD = {
   interval: "1d",
   baseline: 100,
   rows: [
-    [1000, 99, 112, 98, 110, 500],
-    [2000, null, null, null, null, null],
-    [3000, 111, 111, 104, 105, 0],
-    [4000, null, 90, 130, 120, 700],
+    [1000, 110, 500],
+    [2000, null, null],
+    [3000, 105, 0],
+    [4000, 120, 700],
   ],
   dividends: [{ t: 3500, amount: 0.27 }, { t: 10, amount: 0.1 }],
   splits: [{ t: 4000, ratio: "4:1" }],
@@ -142,12 +161,9 @@ test("chart ui: rows become columns, without the bars that have no close", () =>
   assert.equal(s.n, 3);
   assert.deepEqual(s.t, [1000, 3000, 4000]);
   assert.deepEqual(s.c, [110, 105, 120]);
-  assert.deepEqual(s.o, [99, 111, 120], "a missing open is the close");
-  assert.deepEqual(s.h, [112, 111, 120], "a high below the close is the close");
-  assert.deepEqual(s.l, [98, 104, 120], "a low above the close is the close");
   assert.deepEqual(s.v, [500, 0, 700]);
   assert.equal(s.hasVolume, true);
-  assert.equal(s.hasRange, true);
+  assert.deepEqual([s.r0, s.r1], [0, 2], "with no hours marked, every bar is regular trading");
   // Each event sits on the last bar that starts at or before it.
   assert.deepEqual([...s.events.keys()].sort(), [0, 1, 2]);
   assert.equal(s.events.get(1)[0].kind, "dividend");
@@ -156,16 +172,37 @@ test("chart ui: rows become columns, without the bars that have no close", () =>
   assert.equal(changeAt(s, 1).dir, 1);
 });
 
+test("chart ui: a stretch is measured between its two bars, whichever was picked first", () => {
+  const s = toSeries(PAYLOAD);
+  assert.deepEqual(changeBetween(s, 0, 2), { from: 0, to: 2, price: 120, abs: 10, pct: 10 / 110, dir: 1 });
+  assert.deepEqual(changeBetween(s, 2, 0), changeBetween(s, 0, 2));
+  assert.equal(changeBetween(s, 0, 1).dir, -1);
+  assert.equal(changeBetween(s, 1, 1).dir, 0);
+  assert.equal(changeBetween(toSeries({ v: 1, rows: [[1, 0, 1], [2, 5, 1]] }), 0, 1).pct, undefined);
+});
+
+test("chart ui: bars outside regular hours are told apart, and the change is the regular session's", () => {
+  const day = { v: 1, baseline: 100, regular: [2000, 4000], rows: [[1000, 101, 1], [2000, 105, 1], [3000, 110, 1], [4000, 112, 1], [5000, 113, 1]] };
+  const s = toSeries(day);
+  assert.deepEqual([s.r0, s.r1], [1, 2]);
+  assert.equal(changeAt(s).price, 110);
+  assert.equal(changeAt(s).abs, 10);
+  // After hours is measured from the regular close.
+  assert.equal(changeBetween(s, s.r1, s.n - 1).abs, 3);
+  // Hours that match no bar, or are not numbers, mark nothing.
+  assert.deepEqual([toSeries({ ...day, regular: [9000, 9999] }).r0, toSeries({ ...day, regular: [9000, 9999] }).r1], [0, 4]);
+  assert.equal(toSeries({ ...day, regular: "x" }).r1, 4);
+});
+
 test("chart ui: odd payloads do not throw", () => {
   const empty = toSeries({ v: 1, rows: [] });
   assert.equal(empty.n, 0);
   assert.equal(empty.hasVolume, false);
   assert.equal(changeAt(empty).dir, 0);
-  const junk = toSeries({ v: 1, rows: [null, "x", [1], [1, 2, 3, 4, "5"], [5, 1, 1, 1, 1]], dividends: "no", splits: [null, {}] });
+  const junk = toSeries({ v: 1, rows: [null, "x", [1], [1, "5"], [5, 1]], dividends: "no", splits: [null, {}] });
   assert.equal(junk.n, 1);
-  assert.equal(junk.hasRange, false, "close-only data has no candles");
   assert.equal(junk.baseline, 1);
-  assert.equal(changeAt(toSeries({ v: 1, baseline: 0, rows: [[1, 1, 1, 1, 1, 1]] })).pct, undefined);
+  assert.equal(changeAt(toSeries({ v: 1, baseline: 0, rows: [[1, 1, 1]] })).pct, undefined);
 });
 
 test("chart ui: numbers and dates follow the locale and the exchange's zone", () => {
@@ -178,7 +215,15 @@ test("chart ui: numbers and dates follow the locale and the exchange's zone", ()
   assert.equal(en.change(-2.78, 338.65), "-2.78");
   assert.equal(en.percent(0.16321), "+16.32%");
   assert.equal(en.percent(0), "0.00%");
-  assert.equal(en.volume(35330000), "35.33M");
+  assert.equal(en.volume(35330000), "35.3M");
+  assert.equal(en.cap(3.06e12, "USD"), "$3.06T");
+  assert.equal(en.cap(3.06e12, "not a currency"), "3.06T");
+  assert.match(en.between(sec("2026-08-11T13:30:00Z"), sec("2026-10-12T13:30:00Z")), /^Aug 11\s–\sOct 12, 2026$/);
+  assert.equal(en.month(sec("1962-01-02T14:30:00Z")), "Jan 1962");
+  assert.equal(en.sameDay(sec("2026-12-11T14:30:00Z"), sec("2026-12-11T20:55:00Z")), true);
+  // 03:00 UTC is still the evening before in New York.
+  assert.equal(en.sameDay(sec("2026-12-11T20:55:00Z"), sec("2026-12-12T03:00:00Z")), true);
+  assert.equal(en.sameDay(sec("2026-12-11T20:55:00Z"), sec("2026-12-12T14:30:00Z")), false);
   assert.equal(en.bar(sec("2026-10-08T13:30:00Z")), "Thu, Oct 8, 2026");
   assert.equal(en.tick(sec("2026-10-01T13:30:00Z"), "month"), "Oct");
   assert.equal(en.tick(sec("2026-01-02T14:30:00Z"), "year"), "2026");
@@ -187,6 +232,12 @@ test("chart ui: numbers and dates follow the locale and the exchange's zone", ()
   assert.match(de.bar(sec("2026-12-11T09:05:00Z")), /10:05/);
   const ja = makeFormat({ locale: "ja-JP", timeZone: "Asia/Tokyo", interval: "1mo", priceHint: 2 });
   assert.equal(ja.bar(sec("2026-11-30T15:00:00Z")), "2026年12月");
+  assert.equal(ja.volume(42364900), "4240万");
+  // The words are English for an Arabic reader, so the digits are Latin too.
+  const ar = makeFormat({ locale: "ar-EG", timeZone: "Africa/Cairo", interval: "1d", priceHint: 2 });
+  assert.match(ar.price(238.76), /^[0-9.,٫٬]+$/);
+  assert.match(ar.price(238.76), /238/);
+  assert.match(ar.bar(sec("2026-10-08T13:30:00Z")), /2026/);
   // Nothing a host sends may throw.
   const odd = makeFormat({ locale: "xx-not-a-locale-", timeZone: "Mars/Olympus", interval: undefined, priceHint: 99 });
   assert.equal(odd.price(1.5), "1.50");
@@ -213,11 +264,19 @@ test("chart ui: both languages have every label, and a label for every range", (
   assert.equal(strings(undefined), en);
   assert.equal(strings("fr-FR"), en);
   assert.deepEqual(Object.keys(ja).sort(), Object.keys(en).sort());
+  // The page's lang attribute names the language of the words, not the locale.
+  assert.deepEqual(["ja-JP", "en-GB", "de-DE", "ar-EG", undefined].map(language), ["ja", "en", "en", "en", "en"]);
   for (const table of [en, ja]) {
     assert.deepEqual(Object.keys(table.ranges), RANGE_NAMES);
-    assert.deepEqual(Object.keys(table.spans), RANGE_NAMES);
-    for (const [key, value] of Object.entries(table)) if (typeof value === "string") assert.ok(value.length, key);
+    // 1d names its day and max its first month, so they have no fixed words.
+    assert.deepEqual(Object.keys(table.spans), RANGE_NAMES.filter((r) => r !== "max"));
+    for (const [key, value] of Object.entries(table)) {
+      if (typeof value === "string") assert.ok(value.length, key);
+      if (typeof value === "function") assert.match(value("X"), /X/, key);
+    }
   }
+  assert.equal(en.chartOf("Apple Inc"), "Price chart of Apple Inc.");
+  assert.equal(ja.asOf("12月11日 15:30 JST"), "12月11日 15:30 JST時点");
 });
 
 test("chart ui: a computed colour can be drawn at another opacity", () => {

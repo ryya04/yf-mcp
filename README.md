@@ -120,36 +120,48 @@ The shaping is in [`lib/lean.js`](lib/lean.js) and, for statements,
 [MCP Apps](https://github.com/modelcontextprotocol/ext-apps), such as Claude, it
 puts a price chart in the conversation:
 
-![The price chart: AAPL over six months, with range buttons and a hover readout](docs/chart.png)
+![The price chart: AAPL over six months, with a stretch measured by dragging](docs/chart.png)
 
 - **Ranges** 1D, 5D, 1M, 3M, 6M, YTD, 1Y, 5Y and Max, each with a bar size that suits it
-  (5 minutes for a day, a day for six months, a month for the whole history). A switch
-  is fetched by the chart itself and does not go through the assistant.
-- **Line or candlesticks**, volume underneath, dividends and splits marked on the time
-  axis, and a readout under the pointer. It also works by touch and with the arrow keys.
+  (5 minutes for a day, a day for six months, a week or a month for the whole history,
+  which goes back to the first trade). A switch is fetched by the chart itself and does
+  not go through the assistant.
+- **A smooth line** in the colour of the change it shows, with volume underneath,
+  dividends and splits marked on the time axis, and a readout under the pointer. The
+  curve passes through every price and never rises above or dips below the prices it
+  joins.
+- **Measure a stretch** by dragging across the chart: it shows the change and the
+  percentage between the two points. On a touch screen, put down two fingers. With the
+  keyboard, move with the arrow keys, press Space at one end and move to the other.
+- **One day** is the latest trading day, so it still has a chart at the weekend. Its
+  change is measured from the official previous close to the official close. Pre-market
+  and after-hours trading are drawn in grey on either side, and the after-hours price is
+  named under the change. For the other ranges the change is from the close before the
+  first bar shown.
+- **The heading** names the company, its symbol, exchange, market value and currency.
 - **Fits the client**: its light or dark theme, fonts and colours, the reader's number
   and date formats, and the exchange's time zone. Up is green and down is red, except
   where the reader's language is Japanese, Chinese or Korean, where it is the other way
   round, as on local market sites. The labels are in English or Japanese.
-- **One day** is the latest trading day, so it still has a chart at the weekend, and the
-  change is measured from the close before it. For the other ranges the change is from
-  the close before the first bar shown.
 
 The assistant asks for it when you ask to see a chart ("show me Toyota over five
 years"). The other tools never show anything, so fetching numbers for an answer does
 not fill the conversation with charts.
 
-What the assistant gets back is a summary of about 400 characters: the range, the
-first and last price, the change, the high and the low. The price rows go to the chart
-only, in the result's `_meta`, so they cost the assistant nothing. When you switch range,
-the chart tells the client what it now shows, so a follow-up question is about the right
-view.
+What the assistant gets back is a summary of about 300 characters: the range, the
+price the change is measured from, the last price, the change, the high and the low.
+The price rows go to the chart only, in the result's `_meta`, so they cost the assistant
+nothing. When you switch range, the chart tells the client what it now shows, so a
+follow-up question is about the right view.
 
-The chart is one self-contained page of about 28 kB, served by this server as the
+The chart loads another range with `showChartData`, a tool marked for the chart alone:
+a client that shows MCP Apps keeps it out of the assistant's tool list.
+
+The chart is one self-contained page of about 33 kB, served by this server as the
 resource `ui://yf-mcp/chart.html`. It loads nothing from the network and needs no
 exception to the client's content security policy. In a client without MCP Apps,
-`showChart` still returns its summary; over stdio it is hidden from clients that do not
-announce the extension.
+`showChart` still returns its summary; over stdio both tools and the page are hidden
+from clients that do not announce the extension.
 
 ## Price statistics
 
@@ -233,7 +245,7 @@ its ceiling. Raising a ceiling is a deliberate change to this table.
 | `quoteSummary` | AAPL, default modules | 2,248 | 2,020 | 2,300 |
 | `quoteSummary-broad` | AAPL, 5 modules incl. insiderTransactions | 34,778 | 9,979 | 11,000 |
 | `chart` | AAPL, 6 months daily | 14,934 | 9,234 | 10,200 |
-| `showChart` | AAPL, 6 months (summary; the rows go to the widget) | 14,827 | 406 | 500 |
+| `showChart` | AAPL, 6 months (summary; the rows go to the widget) | 15,658 | 287 | 400 |
 | `historical` | AAPL, 1 year weekly | 7,132 | 3,836 | 4,300 |
 | `options` | AAPL, nearest expiry, every strike | 30,599 | 22,154 | 24,400 |
 | `options-narrow` | AAPL, calls within 10% | 30,599 | 7,331 | 8,100 |
@@ -417,10 +429,18 @@ npm test
 Requires Node.js 22. The three dependencies (yahoo-finance2, the MCP SDK and zod) are
 pinned to exact versions and `package-lock.json` is committed, so a redeploy always
 builds the same code. The two development dependencies (esbuild and the MCP Apps SDK)
-build and preview the chart; the server does not load them. CI runs the tests on pushes to `main` and on every pull request.
+build and preview the chart, and a test rebuilds it; the server does not load them. CI
+runs the tests on pushes to `main` and on every pull request.
 
-Dependabot opens one pull request each week when dependencies have new versions, and
-each month for GitHub Actions. The Docker image uses `node:22-alpine`, which picks up
+The chart's sources are in `ui/`. `npm run build:ui` writes them into
+`lib/ui/chart-html.js`, which is committed so that nothing is built at install time, and
+`npm run ui:preview` shows the chart in a browser against live data. A test fails when
+the committed file is not what the sources build to, so run `npm run build:ui` after
+changing `ui/`, and on a pull request that updates esbuild.
+
+Dependabot opens a pull request each week when dependencies have new versions (one for
+the three the server runs on, one for the development ones), and each month for GitHub
+Actions. The Docker image uses `node:22-alpine`, which picks up
 the latest Node 22 release on every build; moving to a new Node major is a deliberate
 change to the Dockerfile, `package.json` and CI together. Merge it once CI passes; with Vercel connected, that
 merge deploys. To upgrade by hand, run `npm install <package>@<version>` and the tests.

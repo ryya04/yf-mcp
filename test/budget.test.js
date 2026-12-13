@@ -108,7 +108,9 @@ test("output size: the README table lists every tested call and nothing else", (
 test("output size: every tool has a measured call", async () => {
   const { TOOLS } = await import("../lib/tools.js");
   const measured = new Set(CALLS.map(([, name]) => fixture(name).tool));
-  assert.deepEqual(TOOLS.map((t) => t.name).filter((n) => !measured.has(n)), []);
+  // A tool only a widget calls returns nothing the assistant reads.
+  const forAssistant = TOOLS.filter((t) => !t.ui?.visibility || t.ui.visibility.includes("model"));
+  assert.deepEqual(forAssistant.map((t) => t.name).filter((n) => !measured.has(n)), []);
 });
 
 test("output size: print the table rows when asked", { skip: !process.env.PRINT_BUDGET }, () => {

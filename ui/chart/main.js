@@ -1,24 +1,25 @@
 // The price chart widget shown by the showChart tool.
 import { PROTOCOL_VERSION, createBridge } from "./bridge.js";
-import { changeAt, readResult, toSeries } from "./data.js";
+import { changeAt, changeBetween, readResult, toSeries } from "./data.js";
 import { draw } from "./draw.js";
-import { makeFormat, redMeansUp, strings } from "./format.js";
+import { language, makeFormat, redMeansUp, strings } from "./format.js";
 import { indexAt } from "./scale.js";
 
-const TOOL = "showChart";
+// The tool the widget loads another range with: one the assistant never sees.
+const TOOL = "showChartData";
+const ROUND_THE_CLOCK = ["CRYPTOCURRENCY", "CURRENCY", "FUTURE"];
 const RANGES = ["1d", "5d", "1mo", "3mo", "6mo", "ytd", "1y", "5y", "max"];
 const $ = (id) => document.getElementById(id);
 
 const el = {
   root: document.documentElement,
   app: $("app"),
-  symbol: $("symbol"),
   name: $("name"),
+  facts: $("facts"),
   price: $("price"),
-  currency: $("currency"),
   change: $("change"),
   span: $("span"),
-  modes: $("modes"),
+  extended: $("extended"),
   expand: $("expand"),
   expandIcon: $("expand-icon"),
   ranges: $("ranges"),
@@ -35,11 +36,14 @@ const el = {
 const state = {
   context: {}, // what the host told us about itself
   capabilities: {},
+  ready: false, // the host has answered ui/initialize
   args: undefined, // the tool call's arguments
   payload: undefined,
   series: undefined,
-  mode: "line",
+  marketCap: undefined, // { symbol, value }: sent with the first result only
   hover: undefined,
+  select: undefined, // a measured stretch: { a, b } bar positions
+  anchor: undefined, // where a keyboard measurement starts
   geometry: undefined,
   loading: undefined, // the range being fetched
   request: 0,
@@ -73,12 +77,18 @@ function applyContext(update) {
     el.root.style.colorScheme = context.theme;
     el.root.dataset.theme = context.theme;
   }
-  el.root.lang = locale();
+  // The words are English or Japanese, whatever the locale: say which.
+  el.root.lang = language(locale());
   el.root.dataset.updown = redMeansUp(locale()) ? "red-up" : "green-up";
   text = strings(locale());
+  if (update.locale !== undefined) buildFormat();
 
   const fixedHeight = typeof context.containerDimensions?.height === "number";
-  el.root.classList.toggle("fill", fixedHeight || context.displayMode === "fullscreen");
+  const wasFill = el.root.classList.contains("fill");
+  const fill = fixedHeight || context.displayMode === "fullscreen";
+  el.root.classList.toggle("fill", fill);
+  // Back from a fixed height, the host needs the widget's own height again.
+  if (wasFill && !fill) reportSize(true);
   const inset = context.safeAreaInsets;
   el.app.style.paddingBottom = inset?.bottom ? `${inset.bottom + 8}px` : "";
 
@@ -87,11 +97,17 @@ function applyContext(update) {
 }
 
 // The canvas cannot use CSS variables, so each colour is resolved through a
-// hidden element.
+// hidden element, then painted and read back: a host may give its colours
+// in any notation (oklch, color-mix), and the drawing code wants rgba.
+const scratch = document.createElement("canvas").getContext("2d", { willReadFrequently: true });
 function readColors() {
   const read = (token) => {
     el.probe.style.color = `var(${token})`;
-    return getComputedStyle(el.probe).color;
+    scratch.clearRect(0, 0, 1, 1);
+    scratch.fillStyle = getComputedStyle(el.probe).color;
+    scratch.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = scratch.getImageData(0, 0, 1, 1).data;
+    return `rgba(${r}, ${g}, ${b}, ${Number((a / 255).toFixed(3))})`;
   };
   return {
     bg: read("--yf-bg"),
@@ -108,7 +124,7 @@ function readColors() {
 
 function renderChrome() {
   el.ranges.setAttribute("aria-label", text.range);
-  el.modes.setAttribute("aria-label", text.chartType);
+  el.plot.setAttribute("aria-roledescription", text.chart);
   if (!el.ranges.childElementCount) {
     for (const range of RANGES) {
       const button = document.createElement("button");
@@ -119,7 +135,6 @@ function renderChrome() {
     }
   }
   for (const button of el.ranges.children) button.textContent = text.ranges[button.dataset.range];
-  for (const button of el.modes.children) button.textContent = text[button.dataset.mode];
   const full = state.context.displayMode === "fullscreen";
   el.expand.setAttribute("aria-label", full ? text.collapse : text.expand);
   el.expand.title = full ? text.collapse : text.expand;
@@ -129,7 +144,9 @@ function renderChrome() {
   );
   const modes = state.context.availableDisplayModes;
   el.expand.hidden = !(Array.isArray(modes) && modes.includes("fullscreen") && state.series?.n);
-  el.ranges.hidden = !canCallTools();
+  // Shown from the first paint, so the page does not grow when the host
+  // answers; taken away only once the host has said it cannot fetch.
+  el.ranges.hidden = state.ready && !canCallTools();
 }
 
 // ---- Rendering -------------------------------------------------------------
@@ -138,26 +155,53 @@ function activeRange() {
   return state.loading ?? state.payload?.range ?? state.args?.range ?? "6mo";
 }
 
+// What the change is measured over, in words.
+function spanText() {
+  const { payload, series } = state;
+  if (payload.range === "max") return text.since(format.month(series.t[0]));
+  if (payload.range !== "1d") return text.spans[payload.range] ?? "";
+  // On a one-day chart the dashed line is the previous close: say so.
+  const last = series.t[series.r1];
+  const day = ROUND_THE_CLOCK.includes(payload.instrumentType)
+    ? text.day24
+    : format.sameDay(last, Date.now() / 1000)
+      ? text.spans["1d"]
+      : format.day(last);
+  return `${day} · ${text.prevClose} ${format.price(series.baseline)}`;
+}
+
+const arrow = (dir) => (dir > 0 ? "▲ " : dir < 0 ? "▼ " : "");
+const changeText = ({ abs, pct, dir, price }) =>
+  abs === undefined ? "" : `${arrow(dir)}${format.change(abs, price)} (${format.percent(pct)})`;
+
 function renderHeader() {
   const payload = state.payload;
   const series = state.series;
-  el.symbol.textContent = payload?.symbol ?? String(state.args?.symbol ?? "").toUpperCase();
-  el.name.textContent = payload?.name && payload.name !== payload.symbol ? payload.name : "";
+  const symbol = payload?.symbol ?? String(state.args?.symbol ?? "").toUpperCase();
+  el.name.textContent = payload?.name ?? symbol;
+  const facts = [];
+  if (payload) {
+    if (payload.name && payload.name !== symbol) facts.push(symbol);
+    // Yahoo's name for where crypto and currencies trade says nothing.
+    if (payload.exchange && !ROUND_THE_CLOCK.includes(payload.instrumentType)) facts.push(payload.exchange);
+    if (state.marketCap?.symbol === symbol) facts.push(text.marketCap(format.cap(state.marketCap.value, payload.currency)));
+    if (payload.currency) facts.push(payload.currency);
+  }
+  el.facts.textContent = facts.join(" · ");
   if (series?.n) {
-    const { price, abs, pct, dir } = changeAt(series);
-    el.price.textContent = format.price(price);
-    el.currency.textContent = payload.currency ?? "";
-    const arrow = dir > 0 ? "▲ " : dir < 0 ? "▼ " : "";
-    el.change.textContent = abs === undefined ? "" : `${arrow}${format.change(abs, price)} (${format.percent(pct)})`;
-    el.change.dataset.dir = String(dir);
-    // On a one-day chart the dashed line is the previous close: say so.
-    const span = text.spans[payload.range] ?? "";
-    el.span.textContent = payload.range === "1d" ? `${span} · ${text.prevClose} ${format.price(series.baseline)}` : span;
+    const change = changeAt(series);
+    el.price.textContent = format.price(change.price);
+    el.change.textContent = changeText(change);
+    el.change.dataset.dir = String(change.dir);
+    el.span.textContent = spanText();
+    // Trading after the close, against that close.
+    const after = series.r1 < series.n - 1 ? changeBetween(series, series.r1, series.n - 1) : undefined;
+    el.extended.textContent = after?.abs === undefined ? "" : `${text.afterHours} ${format.price(after.price)} (${format.percent(after.pct)})`;
   } else {
     el.price.textContent = "";
-    el.currency.textContent = "";
     el.change.textContent = "";
     el.span.textContent = "";
+    el.extended.textContent = "";
   }
   for (const button of el.ranges.children) {
     const range = button.dataset.range;
@@ -165,17 +209,23 @@ function renderHeader() {
     if (state.loading === range) button.setAttribute("aria-busy", "true");
     else button.removeAttribute("aria-busy");
   }
-  el.modes.hidden = !series?.hasRange;
-  for (const button of el.modes.children) button.setAttribute("aria-pressed", String(button.dataset.mode === state.mode));
   el.app.classList.toggle("is-loading", Boolean(state.loading) && Boolean(series?.n));
 
   const parts = [text.source];
-  if (payload?.asOf) parts.push(`${text.asOf} ${format.asOf(payload.asOf)}`);
+  if (payload?.asOf) parts.push(text.asOf(format.asOf(payload.asOf)));
   parts.push(text.delayed);
   el.foot.textContent = payload ? parts.join(" · ") : "";
 
-  const label = payload ? `${text.chartOf} ${payload.name ?? payload.symbol}. ${text.keys}` : text.loading;
-  el.plot.setAttribute("aria-label", label);
+  const name = String(payload?.name ?? symbol).replace(/[.。]+$/, "");
+  el.plot.setAttribute("aria-label", payload ? `${text.chartOf(name)} ${text.keys}` : text.loading);
+}
+
+// The measured stretch as the drawing code wants it.
+function selection() {
+  const s = state.series;
+  if (!state.select || !s?.n) return undefined;
+  const change = changeBetween(s, state.select.a, state.select.b);
+  return change.from === change.to ? undefined : change;
 }
 
 function renderPlot() {
@@ -184,13 +234,16 @@ function renderPlot() {
   if (rect.width < 2 || rect.height < 2) return;
   colors ??= readColors();
   const payload = state.payload;
+  // One price is not a chart: the message says so instead.
+  const series = state.series?.n > 1 ? state.series : undefined;
   state.geometry = draw(el.canvas, {
     width: rect.width,
     height: rect.height,
     dpr: Math.min(3, window.devicePixelRatio || 1),
-    series: state.series,
-    mode: state.series?.hasRange ? state.mode : "line",
+    series,
+    dir: series ? changeAt(series).dir : 0,
     hover: state.hover,
+    select: selection(),
     colors,
     font: getComputedStyle(document.body).fontFamily,
     format,
@@ -221,44 +274,71 @@ function row(list, term, value) {
 
 function describe(index) {
   const s = state.series;
-  const rows = [];
-  if (state.mode === "candles" && s.hasRange) {
-    rows.push([text.open, format.price(s.o[index])], [text.high, format.price(s.h[index])], [text.low, format.price(s.l[index])]);
-  }
-  rows.push([text.close, format.price(s.c[index])]);
+  const rows = [[text.close, format.price(s.c[index])]];
   if (s.v[index]) rows.push([text.volume, format.volume(s.v[index])]);
   for (const event of s.events.get(index) ?? []) {
     rows.push(event.kind === "dividend" ? [text.dividend, format.amount(event.amount)] : [text.split, String(event.ratio ?? "")]);
   }
-  return { when: format.bar(s.t[index]), rows };
+  const session = index < s.r0 ? text.preMarket : index > s.r1 ? text.afterHours : undefined;
+  return { when: session ? `${format.bar(s.t[index])} · ${session}` : format.bar(s.t[index]), rows };
+}
+
+// Puts the tooltip beside (or, for a measurement, over) the bars it is
+// about, inside the plot, and clear of the line where there is room.
+function placeTip(x0, x1) {
+  const g = state.geometry;
+  const width = el.tip.offsetWidth;
+  const height = el.tip.offsetHeight;
+  const right = g.left + g.width;
+  let left;
+  if (x0 === x1) {
+    left = x0 + 12;
+    if (left + width > right) left = x0 - 12 - width;
+  } else {
+    left = (x0 + x1) / 2 - width / 2;
+  }
+  left = Math.max(g.left, Math.min(right - width, left));
+  // At the top, unless the line passes under it there and the foot of the
+  // price area is free.
+  const from = indexAt(left, g.n, g.left, g.width);
+  const to = indexAt(left + width, g.n, g.left, g.width);
+  let highest = Infinity;
+  let lowest = -Infinity;
+  for (let i = from; i <= to; i++) {
+    const y = g.y(state.series.c[i]);
+    if (y < highest) highest = y;
+    if (y > lowest) lowest = y;
+  }
+  const foot = g.priceBottom - height;
+  const top = highest > height + 4 || lowest > foot - 4 ? 0 : foot;
+  el.tip.style.left = `${left}px`;
+  el.tip.style.top = `${Math.max(0, top)}px`;
 }
 
 function renderTip() {
   const s = state.series;
   const g = state.geometry;
-  if (!s?.n || !g?.n || !Number.isInteger(state.hover)) {
+  const measured = selection();
+  if (!s?.n || !g?.n || (!measured && !Number.isInteger(state.hover))) {
     el.tip.hidden = true;
     return;
   }
-  const { when, rows } = describe(state.hover);
-  el.tip.querySelector(".when").textContent = when;
+  const delta = el.tip.querySelector(".delta");
   const list = el.tip.querySelector("dl");
   list.replaceChildren();
-  for (const [term, value] of rows) row(list, term, value);
+  el.tip.classList.toggle("measure", Boolean(measured));
+  if (measured) {
+    delta.textContent = changeText(measured);
+    delta.dataset.dir = String(measured.dir);
+    el.tip.querySelector(".when").textContent = format.between(s.t[measured.from], s.t[measured.to]);
+  } else {
+    const { when, rows } = describe(state.hover);
+    el.tip.querySelector(".when").textContent = when;
+    for (const [term, value] of rows) row(list, term, value);
+  }
   el.tip.hidden = false;
-  // Beside the crosshair, on whichever side has room.
-  const x = g.x(state.hover);
-  const width = el.tip.offsetWidth;
-  const plotWidth = el.plot.clientWidth;
-  let left = x + 12;
-  if (left + width > plotWidth) left = x - 12 - width;
-  el.tip.style.left = `${Math.max(0, Math.min(plotWidth - width, left))}px`;
-  // Above the price if there is room, else below it, so the tooltip never
-  // sits on the point it describes.
-  const y = g.y(state.series.c[state.hover]);
-  const height = el.tip.offsetHeight;
-  const top = y - height - 14 >= 0 ? y - height - 14 : y + 14;
-  el.tip.style.top = `${Math.max(0, Math.min(el.plot.clientHeight - height, top))}px`;
+  if (measured) placeTip(g.x(measured.from), g.x(measured.to));
+  else placeTip(g.x(state.hover), g.x(state.hover));
 }
 
 function setHover(index, announce) {
@@ -269,6 +349,15 @@ function setHover(index, announce) {
     const { when, rows } = describe(index);
     el.live.textContent = `${when}: ${rows.map(([term, value]) => `${term} ${value}`).join(", ")}`;
   }
+}
+
+// Measures from bar a to bar b; with no bars, ends the measurement.
+function setSelect(a, b, announce) {
+  state.select = Number.isInteger(a) && Number.isInteger(b) ? { a, b } : undefined;
+  if (!state.select) state.anchor = undefined;
+  schedulePlot();
+  const measured = announce && selection();
+  if (measured) el.live.textContent = `${format.between(state.series.t[measured.from], state.series.t[measured.to])}: ${changeText(measured)}`;
 }
 
 function showMessage(message, retry) {
@@ -290,14 +379,31 @@ function showNotice(message, retry) {
 
 // ---- Data -------------------------------------------------------------------
 
+function buildFormat() {
+  const payload = state.payload ?? {};
+  format = makeFormat({ locale: locale(), timeZone: payload.timezone, interval: payload.interval, priceHint: payload.priceHint });
+}
+
 function setPayload(payload) {
   state.payload = payload;
   state.series = toSeries(payload);
+  if (Number.isFinite(payload.marketCap)) state.marketCap = { symbol: payload.symbol, value: payload.marketCap };
   state.hover = undefined;
-  format = makeFormat({ locale: locale(), timeZone: payload.timezone, interval: payload.interval, priceHint: payload.priceHint });
+  state.select = undefined;
+  state.anchor = undefined;
+  buildFormat();
   showNotice();
-  showMessage(state.series.n ? undefined : text.noData);
+  const n = state.series.n;
+  showMessage(n > 1 ? undefined : n ? text.onePrice : text.noData);
   renderAll();
+}
+
+// Says the new view aloud, for a reader who cannot see it change.
+function announceView() {
+  const s = state.series;
+  if (!s?.n) return;
+  const change = changeAt(s);
+  el.live.textContent = `${spanText()}: ${format.price(change.price)} ${state.payload.currency ?? ""}, ${changeText(change)}`;
 }
 
 // Handles a result, whether the host pushed it or the widget asked for it.
@@ -335,7 +441,7 @@ async function load(range, { symbol, quiet } = {}) {
   renderAll();
   let ok = false;
   try {
-    const result = await bridge.request("tools/call", { name: TOOL, arguments: { symbol: target, range, widget: true } });
+    const result = await bridge.request("tools/call", { name: TOOL, arguments: { symbol: target, range } });
     if (id !== state.request) return;
     state.loading = undefined;
     ok = accept(result, range);
@@ -344,7 +450,10 @@ async function load(range, { symbol, quiet } = {}) {
     state.loading = undefined;
     fail(text.failed, range);
   }
-  if (ok && !quiet) tellModel();
+  if (ok && !quiet) {
+    tellModel();
+    announceView();
+  }
 }
 
 // After the reader changes the view, the assistant is told what is on
@@ -362,25 +471,19 @@ function tellModel() {
 
 el.ranges.addEventListener("click", (event) => {
   const range = event.target.closest("button")?.dataset.range;
-  if (range && range !== activeRange()) load(range);
+  // The range on show can be asked for again when it never arrived.
+  if (range && (range !== activeRange() || (!state.series && !state.loading))) load(range);
 });
 
-el.modes.addEventListener("click", (event) => {
-  const mode = event.target.closest("button")?.dataset.mode;
-  if (!mode || mode === state.mode) return;
-  state.mode = mode;
-  renderAll();
-});
-
-el.expand.addEventListener("click", async () => {
-  const mode = state.context.displayMode === "fullscreen" ? "inline" : "fullscreen";
+async function setDisplayMode(mode) {
   try {
     const result = await bridge.request("ui/request-display-mode", { mode });
     if (result?.mode) applyContext({ displayMode: result.mode });
   } catch {
     // The host said no; nothing changes.
   }
-});
+}
+el.expand.addEventListener("click", () => setDisplayMode(state.context.displayMode === "fullscreen" ? "inline" : "fullscreen"));
 
 function pointerIndex(event) {
   const g = state.geometry;
@@ -388,28 +491,100 @@ function pointerIndex(event) {
   const rect = el.plot.getBoundingClientRect();
   return indexAt(event.clientX - rect.left, g.n, g.left, g.width);
 }
-el.plot.addEventListener("pointermove", (event) => setHover(pointerIndex(event)));
-el.plot.addEventListener("pointerdown", (event) => setHover(pointerIndex(event)));
+
+// Moving over the chart reads off one price. Dragging across it (or, on a
+// touch screen, putting down two fingers) measures the change between two.
+// The measurement stays until the next press.
+let drag; // { id, from } while a mouse or pen button is down
+const fingers = new Map(); // touch pointer id → bar position
+
+el.plot.addEventListener("pointerdown", (event) => {
+  const index = pointerIndex(event);
+  if (index === undefined) return;
+  if (event.pointerType === "touch") {
+    fingers.set(event.pointerId, index);
+    if (fingers.size === 2) {
+      const [a, b] = fingers.values();
+      state.hover = undefined;
+      setSelect(a, b);
+    } else {
+      setSelect();
+      setHover(index);
+    }
+    return;
+  }
+  if (event.button !== 0) return;
+  setSelect();
+  drag = { id: event.pointerId, from: index };
+  el.plot.setPointerCapture?.(event.pointerId);
+  setHover(index);
+});
+el.plot.addEventListener("pointermove", (event) => {
+  const index = pointerIndex(event);
+  if (index === undefined) return;
+  if (event.pointerType === "touch") {
+    if (!fingers.has(event.pointerId)) return;
+    fingers.set(event.pointerId, index);
+    if (fingers.size === 2) {
+      const [a, b] = fingers.values();
+      setSelect(a, b);
+    } else if (!state.select) setHover(index);
+    return;
+  }
+  if (drag?.id === event.pointerId && index !== drag.from) {
+    state.hover = undefined;
+    setSelect(drag.from, index);
+  } else if (!state.select) setHover(index);
+});
+const release = (event) => {
+  fingers.delete(event.pointerId);
+  if (drag?.id === event.pointerId) drag = undefined;
+};
+el.plot.addEventListener("pointerup", release);
+el.plot.addEventListener("pointercancel", release);
 el.plot.addEventListener("pointerleave", (event) => {
-  if (event.pointerType !== "touch") setHover(undefined);
+  if (event.pointerType !== "touch" && !drag) setHover(undefined);
 });
 el.plot.addEventListener("blur", () => setHover(undefined));
 el.plot.addEventListener("keydown", (event) => {
   const n = state.series?.n;
   if (!n) return;
-  const at = Number.isInteger(state.hover) ? state.hover : n - 1;
+  if (event.key === "Escape") {
+    if (state.select || Number.isInteger(state.hover) || Number.isInteger(state.anchor)) {
+      setSelect();
+      setHover(undefined);
+    } else if (state.context.displayMode === "fullscreen") setDisplayMode("inline");
+    return;
+  }
+  // Where the reader is: the moving end of a measurement, or the crosshair.
+  const at = state.select ? state.select.b : state.hover;
+  if (event.key === " " || event.key === "Enter") {
+    if (!Number.isInteger(at)) return;
+    event.preventDefault();
+    state.select = undefined;
+    state.anchor = at;
+    setHover(at);
+    el.live.textContent = text.measureFrom(format.bar(state.series.t[at]));
+    return;
+  }
   const jump = event.shiftKey ? 10 : 1;
   let next;
-  if (event.key === "ArrowLeft") next = Number.isInteger(state.hover) ? at - jump : n - 1;
-  else if (event.key === "ArrowRight") next = Number.isInteger(state.hover) ? at + jump : n - 1;
+  if (event.key === "ArrowLeft") next = Number.isInteger(at) ? at - jump : n - 1;
+  else if (event.key === "ArrowRight") next = Number.isInteger(at) ? at + jump : n - 1;
   else if (event.key === "Home") next = 0;
   else if (event.key === "End") next = n - 1;
-  else if (event.key === "Escape") {
-    setHover(undefined);
-    return;
-  } else return;
+  else return;
   event.preventDefault();
-  setHover(Math.max(0, Math.min(n - 1, next)), true);
+  next = Math.max(0, Math.min(n - 1, next));
+  if (Number.isInteger(state.anchor) && next !== state.anchor) {
+    state.hover = undefined;
+    setSelect(state.anchor, next, true);
+    state.anchor = state.select.a;
+  } else {
+    state.select = undefined;
+    setHover(next, true);
+    schedulePlot();
+  }
 });
 
 new ResizeObserver(schedulePlot).observe(el.plot);
@@ -436,16 +611,17 @@ const bridge = createBridge({
   },
 });
 
-// The host sizes the frame to what the widget reports.
+// The host sizes the frame to what the widget reports, once the two have
+// shaken hands. `again` reports a height the host has already been told.
 let reported = 0;
-new ResizeObserver(() => {
-  if (el.root.classList.contains("fill")) return;
+function reportSize(again) {
+  if (!state.ready || el.root.classList.contains("fill")) return;
   const height = Math.ceil(el.app.getBoundingClientRect().height);
-  if (height && height !== reported) {
+  if (height && (again || height !== reported)) {
     reported = height;
     bridge.notify("ui/notifications/size-changed", { height });
   }
-}).observe(el.app);
+}
 
 renderChrome();
 renderAll();
@@ -454,13 +630,15 @@ showMessage(text.loading);
 bridge
   .request("ui/initialize", {
     protocolVersion: PROTOCOL_VERSION,
-    appInfo: { name: "yf-mcp chart", version: "1.0.0" },
+    appInfo: { name: "yf-mcp chart", version: "0.4.0" },
     appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
   })
   .then((result) => {
     state.capabilities = result.hostCapabilities ?? {};
+    state.ready = true;
     applyContext(result.hostContext ?? {});
     bridge.notify("ui/notifications/initialized", {});
+    new ResizeObserver(() => reportSize()).observe(el.app);
   })
   .catch(() => {
     // No host answered. The page stays as it is.

@@ -3,32 +3,38 @@
 // Round steps a reader can count in: 1, 2, 2.5 or 5 times a power of ten.
 const STEPS = [1, 2, 2.5, 5, 10];
 
-// About `count` ticks inside [min, max]. Returns { ticks, step, decimals }.
+// About `count` ticks inside [min, max], and at least three where a round
+// step allows it. Returns { ticks, step, decimals }.
 export function niceTicks(min, max, count = 4) {
   if (!Number.isFinite(min) || !Number.isFinite(max) || max <= min) return { ticks: [], step: 0, decimals: 0 };
-  // The smallest round step that gives no more than one tick over `count`.
   const span = max - min;
   const power = 10 ** Math.floor(Math.log10(span / Math.max(1, count + 1)));
-  const step = STEPS.map((s) => s * power).find((s) => span / s <= count + 1);
+  const steps = [...STEPS.slice(0, -1).map((s) => (s * power) / 10), ...STEPS.map((s) => s * power)];
+  const ticksFor = (step) => {
+    const ticks = [];
+    for (let k = Math.ceil(min / step - 1e-9); k * step <= max + step * 1e-9; k++) ticks.push(Number((k * step).toFixed(12)));
+    return ticks;
+  };
+  // The smallest round step that gives no more than one tick over `count`;
+  // one step finer if that leaves fewer than three.
+  let at = steps.findIndex((s) => span / s <= count + 1);
+  let ticks = ticksFor(steps[at]);
+  if (ticks.length < 3 && at > 0) ticks = ticksFor(steps[--at]);
+  const step = steps[at];
   let decimals = 0;
   while (decimals < 8 && Math.abs(step * 10 ** decimals - Math.round(step * 10 ** decimals)) > 1e-9) decimals++;
-  const ticks = [];
-  const first = Math.ceil(min / step - 1e-9);
-  for (let k = first; k * step <= max + step * 1e-9; k++) ticks.push(Number((k * step).toFixed(12)));
   return { ticks, step, decimals };
 }
 
 // The price range to draw: what the marks span, with room above and below so
 // nothing touches the plot's edge. `extra` values (the previous close) are
 // kept in view too.
-export function priceDomain(data, mode, extra = []) {
+export function priceDomain(data, extra = []) {
   let min = Infinity;
   let max = -Infinity;
   for (let i = 0; i < data.n; i++) {
-    const lo = mode === "candles" ? (data.l[i] ?? data.c[i]) : data.c[i];
-    const hi = mode === "candles" ? (data.h[i] ?? data.c[i]) : data.c[i];
-    if (lo < min) min = lo;
-    if (hi > max) max = hi;
+    if (data.c[i] < min) min = data.c[i];
+    if (data.c[i] > max) max = data.c[i];
   }
   for (const v of extra) {
     if (!Number.isFinite(v)) continue;

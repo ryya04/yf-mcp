@@ -49,19 +49,13 @@ export function readResult(result) {
 // and split tied to the bar it falls in.
 export function toSeries(payload) {
   const t = [];
-  const o = [];
-  const h = [];
-  const l = [];
   const c = [];
   const v = [];
   for (const row of payload.rows) {
-    if (!Array.isArray(row) || !isNum(row[0]) || !isNum(row[4])) continue;
+    if (!Array.isArray(row) || !isNum(row[0]) || !isNum(row[1])) continue;
     t.push(row[0]);
-    c.push(row[4]);
-    o.push(isNum(row[1]) ? row[1] : row[4]);
-    h.push(isNum(row[2]) ? Math.max(row[2], row[4]) : row[4]);
-    l.push(isNum(row[3]) ? Math.min(row[3], row[4]) : row[4]);
-    v.push(isNum(row[5]) && row[5] > 0 ? row[5] : 0);
+    c.push(row[1]);
+    v.push(isNum(row[2]) && row[2] > 0 ? row[2] : 0);
   }
   const n = t.length;
   const events = new Map();
@@ -84,14 +78,36 @@ export function toSeries(payload) {
   place(payload.dividends, "dividend");
   place(payload.splits, "split");
   const baseline = isNum(payload.baseline) ? payload.baseline : c[0];
-  return { n, t, o, h, l, c, v, events, baseline, hasVolume: v.some((x) => x > 0), hasRange: h.some((x, i) => x !== l[i]) };
+  // r0..r1 are the regular session's first and last bars: the whole chart,
+  // unless the payload marks trading outside regular hours.
+  let r0 = 0;
+  let r1 = n - 1;
+  if (Array.isArray(payload.regular) && isNum(payload.regular[0]) && isNum(payload.regular[1])) {
+    const first = t.findIndex((s) => s >= payload.regular[0] && s < payload.regular[1]);
+    const last = t.findLastIndex((s) => s >= payload.regular[0] && s < payload.regular[1]);
+    if (first >= 0) [r0, r1] = [first, last];
+  }
+  return { n, t, c, v, events, baseline, r0, r1, hasVolume: v.some((x) => x > 0) };
 }
 
-// Change of the last close (or the close at `index`) against the baseline.
-export function changeAt(series, index = series.n - 1) {
+// Change of the regular session's last close (or the close at `index`)
+// against the baseline.
+export function changeAt(series, index = series.r1) {
   const price = series.c[index];
   const base = series.baseline;
   if (!isNum(price) || !isNum(base) || base === 0) return { price, abs: undefined, pct: undefined, dir: 0 };
   const abs = price - base;
   return { price, abs, pct: abs / base, dir: Math.abs(abs) < 1e-12 ? 0 : Math.sign(abs) };
+}
+
+// Change between two bars' closes, whichever order they are given in:
+// { from, to, abs, pct, dir }, where from and to are bar positions.
+export function changeBetween(series, a, b) {
+  const from = Math.min(a, b);
+  const to = Math.max(a, b);
+  const base = series.c[from];
+  const price = series.c[to];
+  if (!isNum(price) || !isNum(base) || base === 0) return { from, to, price, abs: undefined, pct: undefined, dir: 0 };
+  const abs = price - base;
+  return { from, to, price, abs, pct: abs / base, dir: Math.abs(abs) < 1e-12 ? 0 : Math.sign(abs) };
 }
