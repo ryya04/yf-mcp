@@ -61,10 +61,11 @@ test("logs: the library's validation report goes to the logger, on stderr, witho
     crumbs: [CRUMB],
     // An answer the library's schema rejects, holding the request URL in
     // the field the report quotes.
-    routes: [[/quoteSummary/, (url) => Response.json({ quoteSummary: { result: [{ price: url.href }], error: null } })]],
+    // options, because quoteSummary no longer asks the library to check.
+    routes: [[/finance\/options/, (url) => Response.json({ optionChain: { result: [{ underlyingSymbol: "AAPL", expirationDates: [], strikes: [], hasMiniOptions: false, options: [], quote: { symbol: "AAPL", quoteType: url.href } }], error: null } })]],
   });
   const client = createClient({ fetch: yahoo.fetch, write: (line) => lines.push(line) });
-  const { result, out } = await captureOutput(t, () => callTool(client, "quoteSummary", { symbol: "AAPL", modules: ["price"] }));
+  const { result, out } = await captureOutput(t, () => callTool(client, "options", { symbol: "AAPL" }));
   assert.equal(result.isError, true);
   assert.match(result.text, /^FailedYahooValidationError/);
   assert.ok(lines.length > 0, "the report was logged");

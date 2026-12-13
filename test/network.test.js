@@ -8,8 +8,8 @@ test("network: a failed result check makes no request beyond Yahoo", async (t) =
   const global = t.mock.method(globalThis, "fetch", async () => Response.json({ version: "99.0.0" }));
   t.mock.method(console, "error", () => {});
   t.mock.method(console, "log", () => {});
-  const yahoo = fakeYahoo({ routes: [[/quoteSummary/, () => Response.json({ quoteSummary: { result: [{ price: [] }], error: null } })]] });
-  const { isError, text } = await callTool(createClient({ fetch: yahoo.fetch }), "quoteSummary", { symbol: "AAPL", modules: ["price"] });
+  const yahoo = fakeYahoo({ routes: [[/finance\/options/, () => Response.json({ optionChain: { result: [{ underlyingSymbol: [] }], error: null } })]] });
+  const { isError, text } = await callTool(createClient({ fetch: yahoo.fetch }), "options", { symbol: "AAPL" });
   assert.equal(isError, true);
   assert.match(text, /^FailedYahooValidationError/);
   // The check runs in the background after the error is logged.
