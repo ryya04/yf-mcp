@@ -72,6 +72,38 @@ test("real client: a delisted symbol gets the same row", async () => {
   assert.deepEqual(JSON.parse(text), [{ symbol: "GONE", error: "No quote: unknown or delisted symbol. Check it with search." }]);
 });
 
+test("real client: Yahoo's placeholder row for BRK.B does not fail the other quotes", async () => {
+  // The row Yahoo sent for BRK.B on 2026-12-12, which the library's schema rejects.
+  const placeholder = {
+    language: "en-US",
+    region: "US",
+    quoteType: "EQUITY",
+    typeDisp: "Equity",
+    triggerable: false,
+    customPriceAlertConfidence: "LOW",
+    tradeable: false,
+    cryptoTradeable: false,
+    esgPopulated: false,
+    hasPrePostMarketData: false,
+    priceHint: 2,
+    symbol: "BRK.B",
+    isCMEFuture: false,
+  };
+  const { isError, text } = await callTool("quote", { symbols: ["BRK.B", "AAPL"] }, [
+    [/v7\/finance\/quote/, () => quotes([placeholder, quoteRow("AAPL", { regularMarketTime: 1797022801 })])],
+  ]);
+  assert.equal(isError, false, text);
+  const rows = JSON.parse(text);
+  assert.deepEqual(rows[0], {
+    symbol: "BRK.B",
+    error: "No quote: unknown or delisted symbol. Check it with search. If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
+  });
+  assert.equal(rows[1].symbol, "AAPL");
+  assert.equal(rows[1].regularMarketPrice, 5);
+  assert.equal(rows[1].regularMarketTime, "2026-12-11T21:00:01Z");
+  assert.equal(rows.length, 2);
+});
+
 test("real client: a 429 from Yahoo gets the rate-limit hint", async () => {
   const limited = () => new Response("Too Many Requests\r\n", { status: 429, statusText: "Too Many Requests" });
   let { isError, text } = await callTool("quote", { symbols: "AAPL" }, [[/v7\/finance\/quote/, limited]]);
