@@ -175,6 +175,32 @@ test("quoteSummary says so when the price module is a placeholder", async () => 
   const real = { price: { symbol: "AAPL", exchange: "NMS", marketState: "CLOSED", regularMarketPrice: 5 } };
   ({ result } = await call("quoteSummary", { symbol: "AAPL", modules: ["price"] }, real));
   assert.equal(JSON.parse(result.content[0].text).note, undefined);
+  // A real symbol between sessions: an exchange but no price is not a placeholder.
+  const noPrice = { price: { symbol: "AAPL", exchange: "NMS", marketState: "CLOSED" } };
+  ({ result } = await call("quoteSummary", { symbol: "AAPL", modules: ["price"] }, noPrice));
+  assert.equal(JSON.parse(result.content[0].text).note, undefined);
+  // With a placeholder, the statement note would point at the same wrong symbol.
+  const both = { ...placeholder, incomeStatementHistory: { incomeStatementHistory: [] } };
+  ({ result } = await call("quoteSummary", { symbol: "BRK.B", modules: ["price", "incomeStatementHistory"] }, both));
+  const note = JSON.parse(result.content[0].text).note;
+  assert.match(note, /^Yahoo has no data for this symbol/);
+  assert.doesNotMatch(note, /fundamentalsTimeSeries|sent nothing/);
+});
+
+test("quoteSummary names the modules Yahoo left out", async () => {
+  const answer = { calendarEvents: { maxAge: 1, earnings: { earningsDate: [] } } };
+  let { result } = await call("quoteSummary", { symbol: "BRK.B", modules: ["calendarEvents", "recommendationTrend", "calendarEvents"] }, answer);
+  assert.equal(
+    JSON.parse(result.content[0].text).note,
+    "Yahoo sent nothing for: recommendationTrend. A module can be missing for this kind of symbol; if the symbol may be wrong, check it with search. If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
+  );
+  ({ result } = await call("quoteSummary", { symbol: "VOO", modules: ["calendarEvents", "financialData"] }, answer));
+  assert.equal(
+    JSON.parse(result.content[0].text).note,
+    "Yahoo sent nothing for: financialData. A module can be missing for this kind of symbol; if the symbol may be wrong, check it with search.",
+  );
+  ({ result } = await call("quoteSummary", { symbol: "VOO", modules: ["calendarEvents"] }, answer));
+  assert.equal(JSON.parse(result.content[0].text).note, undefined);
 });
 
 test("fundamentalsTimeSeries says so when Yahoo has nothing", async () => {
@@ -317,16 +343,50 @@ test("recommendationsBySymbol gives a row to each symbol Yahoo left out", async 
   const aapl = { symbol: "AAPL", recommendedSymbols: [{ symbol: "MSFT", score: 0.1 }] };
   let { result } = await call("recommendationsBySymbol", { symbols: ["nope", "aapl", "BRK.B", "AAPL"] }, [aapl]);
   assert.deepEqual(JSON.parse(result.content[0].text), [
-    { symbol: "nope", error: "No similar symbols: Yahoo has none for this symbol, or does not know it. Check it with search." },
+    { symbol: "nope", error: "No similar symbols: Yahoo has none for this symbol. That is usual for futures, options and funds. If the symbol may be wrong, check it with search." },
     aapl,
     {
       symbol: "BRK.B",
       error:
-        "No similar symbols: Yahoo has none for this symbol, or does not know it. Check it with search. If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
+        "No similar symbols: Yahoo has none for this symbol. That is usual for futures, options and funds. If the symbol may be wrong, check it with search. If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
     },
   ]);
   ({ result } = await call("recommendationsBySymbol", { symbols: "AAPL" }, [aapl]));
   assert.deepEqual(JSON.parse(result.content[0].text), [aapl]);
+  // A single result that is not a list, the first spelling of a repeated
+  // symbol, and a row Yahoo files under a symbol nobody asked for.
+  ({ result } = await call("recommendationsBySymbol", { symbols: "AAPL" }, aapl));
+  assert.deepEqual(JSON.parse(result.content[0].text), [aapl]);
+  const other = { symbol: "GOOG", recommendedSymbols: [] };
+  ({ result } = await call("recommendationsBySymbol", { symbols: ["nope", "NOPE", "aapl"] }, [other, aapl]));
+  assert.deepEqual(
+    JSON.parse(result.content[0].text).map((row) => row.symbol),
+    ["nope", "AAPL", "GOOG"],
+  );
+});
+
+test("screener refuses an answer with no list of quotes, and says when a screen is empty", async () => {
+  const base = { title: "Day Gainers", description: "d", total: 3 };
+  for (const answer of [undefined, {}, base, { ...base, quotes: { a: 1 } }]) {
+    const { result } = await call("screener", { screen: "day_gainers" }, answer);
+    assert.equal(result.isError, true, JSON.stringify(answer));
+    assert.match(result.content[0].text, /no list of quotes/);
+    assert.doesNotMatch(result.content[0].text, /symbol/);
+  }
+  let { result } = await call("screener", { screen: "day_gainers" }, { ...base, quotes: [] });
+  assert.deepEqual(JSON.parse(result.content[0].text), {
+    ...base,
+    quotes: [],
+    note: "Yahoo returned no rows for this screen. Try a smaller offset or another screen.",
+  });
+  ({ result } = await call("screener", { screen: "day_gainers" }, { ...base, quotes: [null, live({ symbol: "AAPL", regularMarketPrice: 5 })] }));
+  const out = JSON.parse(result.content[0].text);
+  assert.equal(out.total, 3);
+  assert.equal(out.note, undefined);
+  assert.deepEqual(
+    out.quotes.map((q) => q.symbol),
+    ["AAPL"],
+  );
 });
 
 test("the server reports its version", async () => {

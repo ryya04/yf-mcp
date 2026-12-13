@@ -70,6 +70,9 @@ Results also say when something is missing rather than leave it out quietly:
 - The six statement history modules of `quoteSummary` are mostly empty at Yahoo, which
   sends 0 for five income statement fields it no longer fills. Those zeros are removed,
   and a `note` gives the `fundamentalsTimeSeries` call that has the full statements.
+- `quoteSummary` adds a `note` naming any module asked for that Yahoo left out, and
+  one when Yahoo has only a placeholder for the symbol.
+- `screener` adds a `note` when a screen has no rows.
 - `insights` adds a `note` when Yahoo has nothing on a symbol.
 - Errors for an unknown symbol, a rate limit, a rejected session or an answer the
   library can't read end with what to do next. A web page from Yahoo is reported as
@@ -221,7 +224,8 @@ MCP_SECRET=<MCP_SECRET> npm start
 ```
 
 Either way the endpoint is `http://<host>:3000/mcp/<MCP_SECRET>`, and
-`?check=AAPL` on it returns a JSON quote. `PORT` and `HOST` change where it listens.
+`?check=AAPL,MSFT` on it returns a JSON quote for each, or an error row for a symbol
+Yahoo has no quote for. `PORT` and `HOST` change where it listens.
 Plain Node listens on `127.0.0.1` (this machine only) unless you set `HOST=0.0.0.0`;
 the Docker image sets that for you.
 Most hosts that take a Dockerfile (Render, Fly.io, Railway, Cloud Run) only need
