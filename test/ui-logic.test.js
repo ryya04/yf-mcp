@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { META_KEY, changeAt, changeBetween, errorLine, readResult, toSeries } from "../ui/chart/data.js";
-import { tangents, withAlpha } from "../ui/chart/draw.js";
+import { blend, tangents, withAlpha } from "../ui/chart/draw.js";
 import { language, makeFormat, priceDecimals, redMeansUp, strings } from "../ui/chart/format.js";
 import { barX, indexAt, niceTicks, priceDomain } from "../ui/chart/scale.js";
 import { timeTicks, zonedParts } from "../ui/chart/time.js";
@@ -329,4 +329,18 @@ test("design tokens: text and data colours are readable on both fallback surface
     const row = `| \`${token}\` | ${ratios[0].toFixed(1)} | ${ratios[1].toFixed(1)} |`;
     assert.ok(design.includes(row), `ui/DESIGN.md should have the row: ${row}`);
   }
+});
+
+test("chart ui: a change of range moves each point from the old line's height at the same place", () => {
+  const old = [100, 200, 300];
+  // At the start the new line lies on the old one, whatever its point count.
+  assert.equal(blend(old, 0, 50, 0), 100);
+  assert.equal(blend(old, 0.25, 50, 0), 150);
+  assert.equal(blend(old, 1, 50, 0), 300);
+  // Halfway, and at rest.
+  assert.equal(blend(old, 0.5, 100, 0.5), 150);
+  assert.equal(blend(old, 0.5, 100, 1), 100);
+  // With no line before it, a point is where it belongs from the start.
+  assert.equal(blend(undefined, 0.5, 80, 0), 80);
+  assert.equal(blend([], 0.5, 80, 0.3), 80);
 });

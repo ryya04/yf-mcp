@@ -31,8 +31,10 @@ The tokens are in [`tokens.css`](tokens.css); every widget starts from them.
 5. **Controls are text.** A button is its label; the active one gets a quiet fill
    (`--yf-wash`). Hit targets are at least 32 px, with a visible focus ring. Filters sit
    in one row above the plot, which scrolls sideways before it wraps.
-6. **Motion.** 150 ms fades for loading and nothing else; none under
-   `prefers-reduced-motion`.
+6. **Motion.** 150 ms fades for loading, and one movement: on a change of range the
+   line moves from its old shape into its new one in about a third of a second, quick
+   at first and easing to rest. Nothing bounces or draws itself in, and nothing moves
+   under `prefers-reduced-motion`.
 7. **States.** Loading keeps the last chart, dimmed. An error is one calm sentence and a
    Retry button, and leaves the last chart in place when there is one. No data, or a
    single price, says so. Every row has its height from the first paint, so the widget

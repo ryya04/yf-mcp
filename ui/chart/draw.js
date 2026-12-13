@@ -14,6 +14,16 @@ const half = (v) => Math.round(v) + 0.5; // a 1px line on the pixel grid
 // `dir` is the sign of the change the chart shows: it colours the line.
 // `select` is a measured stretch, { from, to, dir } in bar positions.
 // Returns the geometry the pointer code needs: { left, width, n, ... }.
+// Between an old line's height at `at` (0 to 1 across the plot) and a new
+// height, `k` of the way there.
+export function blend(old, at, to, k) {
+  if (!old?.length) return to;
+  const pos = at * (old.length - 1);
+  const i = Math.floor(pos);
+  const from = i >= old.length - 1 ? old[old.length - 1] : old[i] + (old[i + 1] - old[i]) * (pos - i);
+  return from + (to - from) * k;
+}
+
 export function draw(canvas, view) {
   const { width, height, dpr, series, colors, format } = view;
   canvas.width = Math.max(1, Math.round(width * dpr));
@@ -126,7 +136,10 @@ export function draw(canvas, view) {
 
   // The line takes the colour of the change it shows, with a wash of it
   // underneath. Trading outside regular hours is drawn in grey, without one.
-  const py = series.c.map(y);
+  const settled = series.c.map(y);
+  // On the way from another range's line: each point starts at the height
+  // the old line had at the same place across the plot.
+  const py = view.morph ? settled.map((v, i) => blend(view.morph.py, n > 1 ? i / (n - 1) : 0, v, view.morph.k)) : settled;
   const slopes = tangents(py);
   const path = (from, to) => curve(ctx, x, py, slopes, from, to);
   const r0 = series.r0;
@@ -244,7 +257,7 @@ export function draw(canvas, view) {
     dot(ctx, x(hover), py[hover], 4, hover >= r0 && hover <= r1 ? tone : colors.ink3, colors.bg);
   }
 
-  return { left, width: plotW, n, top, bottom, priceBottom, x, y };
+  return { left, width: plotW, n, top, bottom, priceBottom, x, y, py: settled };
 }
 
 // The line is drawn as a smooth curve through every price. These are the
