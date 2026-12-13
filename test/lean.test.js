@@ -6,6 +6,7 @@ import {
   STATEMENT_MODULES,
   clean,
   dropMaxAge,
+  foldLatest,
   formatDate,
   priceTable,
   roundNumber,
@@ -82,6 +83,90 @@ test("priceTable makes columns and rows and keeps the most recent rows", () => {
 test("priceTable leaves out a column with no values", () => {
   const { adjclose, ...noAdj } = row(1);
   assert.deepEqual(priceTable([noAdj], 5).columns, ["date", "open", "high", "low", "close", "volume"]);
+});
+
+// Yahoo's rows: each period's bar starts at midnight on the exchange's
+// clock, and one more row for "now" follows the last of them.
+const bar = (iso, close, more = {}) => ({ date: new Date(iso), open: close, high: close + 1, low: close - 1, close, volume: 1000, adjclose: close - 0.5, ...more });
+const cell = (table, r, column) => table.rows.at(r)[table.columns.indexOf(column)];
+
+test("priceTable folds the row for now into its month, even on the 30th", () => {
+  const rows = [
+    bar("2026-11-01T00:00:00Z", 59535),
+    bar("2026-12-01T00:00:00Z", 47602, { open: 59535, high: 61417, low: 40863, volume: 598 }),
+    bar("2026-12-30T15:00:00Z", 47954, { open: 47601, high: 48631, low: 47534, volume: 15, adjclose: 47954 }),
+  ];
+  const t = priceTable(rows, 250, "1mo");
+  assert.deepEqual(t.rows.map((r) => r[0]), [new Date("2026-11-01T00:00:00Z"), new Date("2026-12-01T00:00:00Z")]);
+  assert.deepEqual(t.rows.at(-1).slice(1), [59535, 61417, 40863, 47954, 598, 47954]);
+  assert.equal(t.note, undefined);
+  // A new high or low made today widens the month's.
+  const wide = priceTable([...rows.slice(0, 2), { ...rows[2], high: 70000, low: 30000 }], 250, "1mo");
+  assert.equal(cell(wide, -1, "high"), 70000);
+  assert.equal(cell(wide, -1, "low"), 30000);
+  assert.equal(rows.length, 3, "the rows passed in are left alone");
+  assert.equal(rows[1].close, 47602);
+});
+
+test("priceTable finds the month on the exchange's clock", () => {
+  // Tokyo: 1 December starts at 15:00 UTC on 30 November.
+  const tokyo = [bar("2026-10-31T15:00:00Z", 1), bar("2026-11-30T15:00:00Z", 2), bar("2026-12-30T06:30:00Z", 3)];
+  assert.equal(priceTable(tokyo, 250, "1mo").rows.length, 2);
+  assert.equal(cell(priceTable(tokyo, 250, "1mo"), -1, "close"), 3);
+  // Auckland in summer is 13 hours ahead.
+  const auckland = [bar("2026-10-31T11:00:00Z", 1), bar("2026-11-30T11:00:00Z", 2), bar("2026-12-31T03:59:51Z", 3)];
+  assert.equal(priceTable(auckland, 250, "1mo").rows.length, 2);
+  // New York: November's bar is from before the clocks went back, so it is
+  // at 04:00 UTC while the rest of the month is five hours behind.
+  const newYork = [bar("2026-10-01T04:00:00Z", 1), bar("2026-11-01T04:00:00Z", 2), bar("2026-11-30T21:00:01Z", 3)];
+  assert.equal(priceTable(newYork, 250, "1mo").rows.length, 2);
+  assert.equal(cell(priceTable(newYork, 250, "1mo"), -1, "close"), 3);
+  // Sao Paulo, three hours behind, late on the last evening of the month.
+  const saoPaulo = [bar("2026-11-01T03:00:00Z", 1), bar("2026-12-01T03:00:00Z", 2), bar("2027-01-01T01:00:00Z", 3)];
+  assert.equal(priceTable(saoPaulo, 250, "1mo").rows.length, 2);
+});
+
+test("priceTable keeps a period's own bar, and daily rows", () => {
+  const months = [bar("2026-11-01T04:00:00Z", 1), bar("2026-12-01T05:00:00Z", 2), bar("2027-01-01T05:00:00Z", 3)];
+  assert.equal(priceTable(months, 250, "1mo").rows.length, 3);
+  assert.equal(priceTable([bar("2026-11-30T15:00:00Z", 1), bar("2026-12-31T15:00:00Z", 2)], 250, "1mo").rows.length, 2);
+  const weeks = [bar("2026-11-30T05:00:00Z", 1), bar("2026-12-07T05:00:00Z", 2)];
+  assert.equal(priceTable(weeks, 250, "1wk").rows.length, 2);
+  assert.equal(priceTable([...weeks, bar("2026-12-11T21:00:01Z", 3)], 250, "1wk").rows.length, 2);
+  assert.equal(priceTable([...weeks, bar("2026-12-11T21:00:01Z", 3)], 250, "1d").rows.length, 3);
+  assert.equal(priceTable([...weeks, bar("2026-12-11T21:00:01Z", 3)], 250).rows.length, 3);
+});
+
+test("priceTable folds the row for now into its quarter", () => {
+  const quarters = [bar("2026-06-01T04:00:00Z", 1), bar("2026-09-01T04:00:00Z", 2), bar("2026-11-30T21:00:01Z", 3)];
+  const t = priceTable(quarters, 250, "3mo");
+  assert.equal(t.rows.length, 2);
+  assert.equal(cell(t, -1, "close"), 3);
+  assert.equal(priceTable([...quarters.slice(0, 2), bar("2026-12-01T05:00:00Z", 3)], 250, "3mo").rows.length, 3);
+});
+
+test("priceTable still drops the row for now after 5d bars, which are not periods", () => {
+  const rows = [bar("2026-12-02T14:30:00Z", 1), bar("2026-12-07T14:30:00Z", 2), bar("2026-12-11T21:00:01Z", 3)];
+  const t = priceTable(rows, 250, "5d");
+  assert.equal(t.rows.length, 2);
+  assert.equal(cell(t, -1, "close"), 2);
+});
+
+test("foldLatest takes the adjusted close under either name, and copes with gaps", () => {
+  // historical's rows say adjClose.
+  const named = ({ adjclose, ...b }) => ({ ...b, adjClose: adjclose });
+  const rows = [bar("2026-11-01T00:00:00Z", 1), bar("2026-12-01T00:00:00Z", 2), bar("2026-12-30T15:00:00Z", 3, { adjclose: 3 })].map(named);
+  const t = shapeHistorical(rows, "history", 250, "1mo");
+  assert.equal(t.rows.length, 2);
+  assert.equal(cell(t, -1, "adjclose"), 3);
+  // A row for now with no price changes nothing but is still not a month.
+  const empty = foldLatest([...rows.slice(0, 2), { date: new Date("2026-12-30T15:00:00Z"), close: null }], "1mo");
+  assert.deepEqual(empty, rows.slice(0, 2));
+  // Rows with no high or low use the close.
+  const bare = foldLatest([{ date: new Date("2026-12-01T00:00:00Z"), close: 2 }, { date: new Date("2026-12-30T15:00:00Z"), close: 3 }], "1mo");
+  assert.deepEqual(bare, [{ date: new Date("2026-12-01T00:00:00Z"), close: 3, high: 3, low: 2 }]);
+  assert.deepEqual(foldLatest([], "1mo"), []);
+  assert.equal(foldLatest(rows.slice(0, 1), "1mo").length, 1);
 });
 
 test("shapeChart keeps a small meta, the table and events", () => {
@@ -362,4 +447,21 @@ test("the quote date fields match yahoo-finance2", async () => {
   // expireIsoDate is a date written out as text, which needs no conversion.
   dated.delete("expireIsoDate");
   assert.deepEqual([...dated].sort(), QUOTE_DATE_FIELDS);
+});
+
+test("foldLatest keeps a real bar that follows the spring clock change", () => {
+  const row = (iso, close) => ({ date: new Date(iso), open: close, high: close, low: close, close, volume: 1 });
+  // New York, 2026: clocks go forward on 8 March. 1 April starts at 04:00Z,
+  // an hour short of where March's offset puts it.
+  const months = [row("2026-02-01T05:00:00Z", 1), row("2026-03-01T05:00:00Z", 2), row("2026-04-01T04:00:00Z", 3)];
+  assert.equal(foldLatest(months, "1mo").length, 3);
+  // The week of 9 March starts 167 hours after the week of 2 March.
+  const weeks = [row("2026-03-02T05:00:00Z", 1), row("2026-03-09T04:00:00Z", 2)];
+  assert.equal(foldLatest(weeks, "1wk").length, 2);
+  // A quarter: 1 January to 1 April.
+  const quarters = [row("2026-01-01T05:00:00Z", 1), row("2026-04-01T04:00:00Z", 2)];
+  assert.equal(foldLatest(quarters, "3mo").length, 2);
+  // The row for now, late in the period, is still folded in.
+  assert.equal(foldLatest([...months.slice(0, 2), row("2026-03-31T20:00:00Z", 9)], "1mo").at(-1).close, 9);
+  assert.equal(foldLatest([weeks[0], row("2026-03-06T21:00:00Z", 9)], "1wk").at(-1).close, 9);
 });

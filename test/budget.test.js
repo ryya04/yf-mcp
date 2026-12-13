@@ -22,6 +22,7 @@ const CALLS = [
   ["quoteSummary", "quoteSummary", undefined, "AAPL, default modules"],
   ["quoteSummary-broad", "quoteSummary-broad", undefined, "AAPL, 5 modules incl. insiderTransactions"],
   ["chart", "chart", undefined, "AAPL, 6 months daily"],
+  ["showChart", "showChart", undefined, "AAPL, 6 months (summary; the rows go to the widget)"],
   ["historical", "historical", undefined, "AAPL, 1 year weekly"],
   ["options", "options", undefined, "AAPL, nearest expiry, every strike"],
   ["options-narrow", "options", { symbol: "AAPL", type: "calls", strikeWindowPct: 10 }, "AAPL, calls within 10%"],
@@ -107,7 +108,10 @@ test("output size: the README table lists every tested call and nothing else", (
 test("output size: every tool has a measured call", async () => {
   const { TOOLS } = await import("../lib/tools.js");
   const measured = new Set(CALLS.map(([, name]) => fixture(name).tool));
-  assert.deepEqual(TOOLS.map((t) => t.name).filter((n) => !measured.has(n)), []);
+  // A tool only a widget calls is measured in test/show-chart.test.js: its
+  // text is the same summary showChart gives.
+  const forAssistant = TOOLS.filter((t) => !t.ui?.visibility || t.ui.visibility.includes("model"));
+  assert.deepEqual(forAssistant.map((t) => t.name).filter((n) => !measured.has(n)), []);
 });
 
 test("output size: print the table rows when asked", { skip: !process.env.PRINT_BUDGET }, () => {

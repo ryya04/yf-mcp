@@ -25,6 +25,7 @@ defaults to now.
 | `search` | Symbols matching a name or ticker, with news | `query`, `quotesCount`, `newsCount`, `lang`, `region` |
 | `quoteSummary` | Profile, statistics, earnings, holders, analyst trends | `symbol`, `modules`, `maxItems` |
 | `chart` | Price history at any interval, with dividends and splits | `symbol`, `period1`, `period2`, `interval`, `includePrePost`, `events`, `maxRows` |
+| `showChart` | Shows the user an interactive price chart; returns only a short summary | `symbol`, `range`, `interval` |
 | `historical` | Daily, weekly or monthly prices, dividends or splits | `symbol`, `period1`, `period2`, `interval`, `events`, `maxRows` |
 | `options` | Option chain for one expiry | `symbol`, `date`, `type`, `strikeWindowPct`, `fields` |
 | `trendingSymbols` | Trending symbols in a region, with name and price | `region`, `count`, `lang` |
@@ -102,8 +103,8 @@ Results also say when something is missing rather than leave it out quietly:
   them when nothing else matched.
 - `options` adds a `note` for a symbol with no options and for a date that is not an
   expiry, naming the nearest ones.
-- Weekly and monthly price tables drop the extra row Yahoo appends for "now", which
-  repeats the last period.
+- Weekly, monthly and quarterly price tables fold the extra row Yahoo appends for "now"
+  into the last period's row, so that row's close is the latest price.
 - `insights` adds a `note` when Yahoo has nothing on a symbol.
 - Errors for an unknown symbol, a rate limit, a rejected session, a timeout, a network
   failure or an answer the library can't read end with what to do next. A web page from Yahoo is reported as
@@ -112,6 +113,64 @@ Results also say when something is missing rather than leave it out quietly:
 The shaping is in [`lib/lean.js`](lib/lean.js) and, for statements,
 [`lib/fundamentals.js`](lib/fundamentals.js), and the error text in
 [`lib/errors.js`](lib/errors.js).
+
+## Interactive chart
+
+`showChart` is the one tool that shows something. In a client that supports
+[MCP Apps](https://github.com/modelcontextprotocol/ext-apps), such as Claude, it
+puts a price chart in the conversation:
+
+![The price chart: AAPL over six months, with a stretch measured by dragging](docs/chart.png)
+
+- **Ranges** 1D, 5D, 1M, 3M, 6M, YTD, 1Y, 5Y and Max, each with a bar size that suits it
+  (5 minutes for a day, an hour for one to three months, a day for six months, a week or
+  a month for the whole history,
+  which goes back to the first trade). A switch is fetched by the chart itself and does
+  not go through the assistant.
+- **A smooth line** in the colour of the change it shows, with volume underneath,
+  dividends and splits marked on the time axis, and a readout under the pointer. The
+  curve passes through every price and never rises above or dips below the prices it
+  joins.
+- **Measure a stretch** by dragging across the chart: it shows the change and the
+  percentage between the two points. On a touch screen, drag with one finger (a tap reads a single
+  point, and a double tap clears it), or put down two. With the
+  keyboard, move with the arrow keys, press Space at one end and move to the other.
+- **Today's figures** under the chart: open, high, low, volume, the 52-week high and
+  low, P/E and dividend yield, with a dash where Yahoo has none. They come from one
+  quote request made with the chart, and never reach the assistant.
+- **One day** is the latest trading day, so it still has a chart at the weekend. Its
+  change is measured from the official previous close to the official close. Pre-market
+  and after-hours trading are drawn in grey on either side, and the after-hours price is
+  named under the change. For the other ranges the change is from the close before the
+  first bar shown.
+- **The heading** names the company, its symbol, exchange, market value and currency.
+- **Fits the client**: its light or dark theme, fonts and colours, the reader's number
+  and date formats, and the exchange's time zone. Up is green and down is red, except
+  where the reader's language is Japanese, Chinese or Korean, where it is the other way
+  round, as on local market sites. The labels are in English or Japanese.
+
+The assistant asks for it when you ask to see a chart ("show me Toyota over five
+years"). The other tools never show anything, so fetching numbers for an answer does
+not fill the conversation with charts.
+
+What the assistant gets back is a summary of about 350 characters: the range, the
+close before its first bar, which the change is measured from, the last price, the
+change, and the highest and lowest close.
+The price rows go to the chart only, in the result's `_meta`, so they cost the assistant
+nothing. When you switch range, the chart tells the client what it now shows, so a
+follow-up question is about the right view.
+
+The chart loads another range with `showChartData`, a tool marked for the chart alone:
+a client that shows MCP Apps keeps it out of the assistant's tool list. Over HTTP a
+client without MCP Apps lists it all the same, so it answers as `showChart` does, with
+the summary as text and the rows in `_meta`.
+
+The chart is one self-contained page of about 37 kB, served by this server as the
+resource `ui://yf-mcp/chart-<digest>.html`. The digest is of the page itself, so a
+client that keeps pages never shows an old one against a newer server. It loads nothing
+from the network and needs no exception to the client's content security policy. In a client without MCP Apps,
+`showChart` still returns its summary; over stdio both tools and the page are hidden
+from clients that do not announce the extension.
 
 ## Price statistics
 
@@ -195,6 +254,7 @@ its ceiling. Raising a ceiling is a deliberate change to this table.
 | `quoteSummary` | AAPL, default modules | 2,248 | 2,020 | 2,300 |
 | `quoteSummary-broad` | AAPL, 5 modules incl. insiderTransactions | 34,778 | 9,979 | 11,000 |
 | `chart` | AAPL, 6 months daily | 14,934 | 9,234 | 10,200 |
+| `showChart` | AAPL, 6 months (summary; the rows go to the widget) | 15,658 | 343 | 400 |
 | `historical` | AAPL, 1 year weekly | 7,132 | 3,836 | 4,300 |
 | `options` | AAPL, nearest expiry, every strike | 30,599 | 22,154 | 24,400 |
 | `options-narrow` | AAPL, calls within 10% | 30,599 | 7,331 | 8,100 |
@@ -377,10 +437,19 @@ npm test
 
 Requires Node.js 22. The three dependencies (yahoo-finance2, the MCP SDK and zod) are
 pinned to exact versions and `package-lock.json` is committed, so a redeploy always
-builds the same code. CI runs the tests on pushes to `main` and on every pull request.
+builds the same code. The two development dependencies (esbuild and the MCP Apps SDK)
+build and preview the chart, and a test rebuilds it; the server does not load them. CI
+runs the tests on pushes to `main` and on every pull request.
 
-Dependabot opens one pull request each week when dependencies have new versions, and
-each month for GitHub Actions. The Docker image uses `node:22-alpine`, which picks up
+The chart's sources are in `ui/`. `npm run build:ui` writes them into
+`lib/ui/chart-html.js`, which is committed so that nothing is built at install time, and
+`npm run ui:preview` shows the chart in a browser against live data. A test fails when
+the committed file is not what the sources build to, so run `npm run build:ui` after
+changing `ui/`, and on a pull request that updates esbuild.
+
+Dependabot opens a pull request each week when dependencies have new versions (one for
+the three the server runs on, one for the development ones), and each month for GitHub
+Actions. The Docker image uses `node:22-alpine`, which picks up
 the latest Node 22 release on every build; moving to a new Node major is a deliberate
 change to the Dockerfile, `package.json` and CI together. Merge it once CI passes; with Vercel connected, that
 merge deploys. To upgrade by hand, run `npm install <package>@<version>` and the tests.
@@ -392,6 +461,10 @@ an upgrade changes them, a test fails until the lists are updated to match.
 Most tests use a fake client. `test/real-client.test.js` runs the real yahoo-finance2
 over a fake network instead, because the error hints in `lib/errors.js` depend on the
 library's own wording. An upgrade that rewords its errors fails those tests.
+
+The chart's look is written down in [`ui/DESIGN.md`](ui/DESIGN.md). `npm run ui:preview`
+opens it in a small MCP Apps host at http://127.0.0.1:4173/, with live data (add
+`-- --fixture` for recorded data), to try themes, locales and widths.
 
 ## Notes
 

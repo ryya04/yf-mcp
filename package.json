@@ -16,6 +16,12 @@
   "scripts": {
     "test": "node --test",
     "start": "node bin/yf-mcp.js --http",
-    "canary": "node canary/run.js"
+    "canary": "node canary/run.js",
+    "build:ui": "node scripts/build-ui.js",
+    "ui:preview": "node scripts/preview-ui.js"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/ext-apps": "1.7.5",
+    "esbuild": "0.28.2"
   }
 }

@@ -34,5 +34,10 @@ jobs:
             -H 'content-type: application/json' \
             -H 'accept: application/json, text/event-stream' \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q '"name":"quote"'
+          # The image carries the built chart page.
+          curl -sf -X POST http://127.0.0.1:3000/mcp/ci-secret \
+            -H 'content-type: application/json' \
+            -H 'accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"ui://yf-mcp/chart.html"}}' | grep -q 'text/html;profile=mcp-app'
       - if: failure()
         run: docker logs yf || true

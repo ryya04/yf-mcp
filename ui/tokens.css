@@ -1,0 +1,51 @@
+/* Design tokens for yf-mcp widgets. See ui/DESIGN.md.
+   Left side of each var(): what the host gives (MCP Apps style variables).
+   Right side: our fallback when a host gives none. */
+:root {
+  color-scheme: light dark;
+
+  --yf-bg: var(--color-background-primary, light-dark(#ffffff, #1f1e1d));
+  --yf-ink: var(--color-text-primary, light-dark(#1a1a18, #f3f2ee));
+  --yf-ink-2: var(--color-text-secondary, light-dark(#5f5e5a, #b4b2a9));
+  --yf-ink-3: var(--color-text-tertiary, light-dark(#75746f, #94928a));
+  --yf-hairline: var(--color-border-tertiary, light-dark(rgba(0, 0, 0, 0.1), rgba(255, 255, 255, 0.12)));
+  --yf-wash: var(--color-background-tertiary, light-dark(rgba(0, 0, 0, 0.06), rgba(255, 255, 255, 0.1)));
+  --yf-ring: var(--color-ring-primary, light-dark(#2563eb, #7aa7ff));
+
+  /* Data colours: the only colour in a widget, and only for direction. */
+  --yf-green: light-dark(#0a7a1e, #53c556);
+  --yf-red: light-dark(#c4302b, #ff7a70);
+  --yf-up: var(--yf-green);
+  --yf-down: var(--yf-red);
+
+  --yf-font: var(--font-sans, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", "Hiragino Sans", "Noto Sans JP", sans-serif);
+  --yf-weight-normal: var(--font-weight-normal, 400);
+  --yf-weight-strong: var(--font-weight-medium, 500);
+
+  /* Three text sizes, no more. */
+  --yf-text-sm: 12px;
+  --yf-text-md: 14px;
+  --yf-text-lg: 28px;
+
+  /* 4px spacing scale. */
+  --yf-1: 4px;
+  --yf-2: 8px;
+  --yf-3: 12px;
+  --yf-4: 16px;
+  --yf-6: 24px;
+
+  --yf-radius: var(--border-radius-md, 8px);
+  --yf-fade: 150ms;
+}
+
+/* Japan, China and Korea: a rise is red, a fall is green. */
+:root[data-updown="red-up"] {
+  --yf-up: var(--yf-red);
+  --yf-down: var(--yf-green);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --yf-fade: 0ms;
+  }
+}

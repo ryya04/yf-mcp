@@ -340,6 +340,69 @@ export function buildChecks({ now = Date.now(), client, createHandler } = {}) {
       },
     },
     {
+      id: "showChart",
+      promise: "showChart returns a short summary to the assistant and the price rows to the widget only",
+      async run({ call, t }) {
+        const { isError, json, text, meta } = await call("showChart", { symbol: "AAPL", range: "1mo" });
+        if (!t.ok(!isError && json, `showChart failed: ${show(text)}`)) return;
+        t.ok(text.length < 400, `summary is ${text.length} characters`);
+        t.ok(json.rows === undefined && json.columns === undefined, "the summary carries price rows");
+        t.ok(json.symbol === "AAPL" && json.currency === "USD" && json.interval === "1h", `summary wrong: ${show(json)}`);
+        for (const key of ["start", "last", "changePct", "high", "low"]) t.ok(isNum(json[key]), `summary.${key} is ${show(json[key])}`);
+        t.ok(json.low <= json.last && json.last <= json.high, `last outside low..high: ${show(json)}`);
+        const payload = meta?.["yf-mcp/chart"];
+        if (!t.ok(payload?.v === 2 && Array.isArray(payload.rows), `no rows for the widget in _meta: ${show(meta)}`)) return;
+        t.ok(payload.rows.length === json.bars && json.bars >= 60, `${payload.rows.length} rows, summary says ${json.bars}`);
+        t.ok(
+          payload.rows.every((r) => r.length === 3 && Number.isInteger(r[0]) && isNum(r[1])),
+          `rows malformed: ${show(payload.rows.slice(0, 2))}`,
+        );
+        t.ok(payload.rows.every((r, i, all) => i === 0 || r[0] > all[i - 1][0]), "rows are not in time order");
+        t.ok(now / 1000 - payload.rows.at(-1)[0] < 7 * 86400, "last row is not from the most recent week");
+        t.ok(payload.timezone === "America/New_York" && isNum(payload.baseline), `payload meta wrong: ${show({ ...payload, rows: undefined })}`);
+        t.ok(isNum(payload.marketCap) && payload.marketCap > 1e11, `marketCap is ${show(payload.marketCap)}`);
+        const facts = payload.facts ?? {};
+        t.ok(isNum(facts.open) && isNum(facts.low52) && facts.high52 > facts.low52 && isNum(facts.pe), `today's figures are ${show(facts)}`);
+        // One trading day, however long ago the last one was: its regular
+        // hours, with the pre-market before and the after-hours behind.
+        const day = await call("showChartData", { symbol: "AAPL", range: "1d" });
+        const dayRows = day.meta?.["yf-mcp/chart"];
+        if (!t.ok(!day.isError && dayRows?.v === 2, `showChartData failed: ${show(day.text)}`)) return;
+        // A client that shows no widgets lists this tool too: its text is a
+        // summary, as showChart's is.
+        t.ok(day.text.length < 400 && day.json?.rows === undefined, `showChartData's text is ${day.text.length} characters`);
+        const span = dayRows.rows.at(-1)[0] - dayRows.rows[0][0];
+        t.ok(dayRows.rows.length >= 30 && span <= 16 * 3600, `1d is ${dayRows.rows.length} rows over ${span} seconds`);
+        const [open, close] = dayRows.regular ?? [];
+        t.ok(close - open === 6.5 * 3600 || close - open === 3.5 * 3600, `regular hours are ${show(dayRows.regular)}`);
+        t.ok(dayRows.rows.some((r) => r[0] >= open && r[0] < close), "no row inside regular hours");
+        // The whole history starts at the first trade, not where Yahoo's
+        // monthly bars start (1985).
+        const all = await call("showChartData", { symbol: "AAPL", range: "max" });
+        const allRows = all.meta?.["yf-mcp/chart"];
+        if (!t.ok(!all.isError && allRows?.v === 2, `showChartData max failed: ${show(all.text)}`)) return;
+        t.ok(allRows.interval === "1mo" && allRows.rows[0][0] < Date.UTC(1981, 0, 1) / 1000, `max starts ${new Date(allRows.rows[0][0] * 1000).toISOString()}, by ${allRows.interval}`);
+        // A range is measured from the close before its first day, which is
+        // not among its rows.
+        t.ok(isNum(payload.baseline) && json.start === payload.baseline, `start ${show(json.start)} is not the baseline ${show(payload.baseline)}`);
+      },
+    },
+    {
+      id: "chart.monthly",
+      promise: "chart by the month has one row a month, and the last one closes at the latest price",
+      async run({ call, t }) {
+        // Yahoo adds a row for now after the month's own bar, whose close lags.
+        const { isError, json, text } = await call("chart", { symbol: "BTC-USD", period1: daysAgo(now, 182), interval: "1mo" });
+        if (!t.ok(!isError && json, `chart failed: ${show(text)}`)) return;
+        const rows = checkTable(t, "chart 1mo", json, { minRows: 5 }) ?? [];
+        const months = rows.map((r) => String(r[0]).slice(0, 7));
+        t.ok(new Set(months).size === months.length, `a month has two rows: ${show(months)}`);
+        const close = rows.at(-1)?.[json.columns.indexOf("close")];
+        const price = json.meta?.regularMarketPrice;
+        t.ok(isNum(close) && isNum(price) && Math.abs(close - price) <= price * 0.02, `last close ${show(close)} is not the latest price ${show(price)}`);
+      },
+    },
+    {
       id: "historical.weekly",
       promise: "historical returns weekly rows as a dated table",
       async run({ call, t }) {

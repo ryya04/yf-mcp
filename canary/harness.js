@@ -25,7 +25,7 @@ export function createRunner({ client = createClient() } = {}) {
     } catch {
       json = undefined;
     }
-    return { isError: body.result.isError === true, text, json };
+    return { isError: body.result.isError === true, text, json, meta: body.result._meta };
   };
 }
 
