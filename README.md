@@ -45,7 +45,7 @@ Results are kept small, because every byte lands in the assistant's context:
 - `quote` and `screener` return key fields (price, change, volume, market cap,
   52-week range, P/E, dividend yield). Pass `fields` to `quote` for others.
 - `chart` and `historical` return prices as a table of `columns` and `rows`, the
-  most recent 250 rows by default (`maxRows` up to 2,000). When rows are cut, a `note`
+  most recent 300 rows by default (`maxRows` up to 2,000). When rows are cut, a `note`
   says so.
 - `search`, `options`, `insights` and `quoteSummary` drop Yahoo's page furniture, such
   as HTML snippets, image links, upsells and cache hints, and `insights` keeps five
@@ -73,9 +73,22 @@ Results also say when something is missing rather than leave it out quietly:
 - `quoteSummary` adds a `note` naming any module asked for that Yahoo left out, and
   one when Yahoo has only a placeholder for the symbol.
 - `screener` adds a `note` when a screen has no rows.
+- A quote in a hundredth of a currency (London's pence, Johannesburg's cents, Tel
+  Aviv's agorot) carries a `note` saying so, since Yahoo gives its market cap in the
+  full unit.
+- Yahoo sends 0 for the day's open, high and low and the 52-week low of Treasury
+  yield indices and some others. With a price above zero those are removed, with a
+  `note`.
+- `quote` rejects an unknown name in `fields` and lists close matches.
+- `search` leaves out the private companies Yahoo lists without a symbol, and names
+  them when nothing else matched.
+- `options` adds a `note` for a symbol with no options and for a date that is not an
+  expiry, naming the nearest ones.
+- Weekly and monthly price tables drop the extra row Yahoo appends for "now", which
+  repeats the last period.
 - `insights` adds a `note` when Yahoo has nothing on a symbol.
-- Errors for an unknown symbol, a rate limit, a rejected session or an answer the
-  library can't read end with what to do next. A web page from Yahoo is reported as
+- Errors for an unknown symbol, a rate limit, a rejected session, a timeout, a network
+  failure or an answer the library can't read end with what to do next. A web page from Yahoo is reported as
   one line, not passed on.
 
 The shaping is in [`lib/lean.js`](lib/lean.js), and the error text in
@@ -146,6 +159,48 @@ How each figure is worked out (the code is in [`lib/analytics.js`](lib/analytics
   cov(symbol, benchmark) / var(benchmark). Each pair is aligned on its own, and needs at
   least 20 common returns. Markets that close at different times of day (Tokyo and New
   York) show lower same-day correlation than they really have, and the `note` says so.
+
+## Checked promises
+
+**Output size.** Each tool's result for a typical call, in characters of JSON,
+next to what Yahoo sent for it. The answers were recorded from Yahoo on
+2026-12-13 and are replayed through the real library and server by
+[`test/budget.test.js`](test/budget.test.js), which fails when a result grows past
+its ceiling. Raising a ceiling is a deliberate change to this table.
+
+<!-- budget:start -->
+| Call | What is asked | Yahoo sends | Server returns | Ceiling |
+| --- | --- | ---: | ---: | ---: |
+| `quote` | 5 symbols, default fields | 11,601 | 2,995 | 3,300 |
+| `search` | "Toyota", defaults | 5,753 | 2,211 | 2,500 |
+| `quoteSummary` | AAPL, default modules | 2,248 | 2,020 | 2,300 |
+| `quoteSummary-broad` | AAPL, 5 modules incl. insiderTransactions | 34,778 | 9,979 | 11,000 |
+| `chart` | AAPL, 6 months daily | 14,934 | 9,234 | 10,200 |
+| `historical` | AAPL, 1 year weekly | 7,132 | 3,836 | 4,300 |
+| `options` | AAPL, nearest expiry, every strike | 30,599 | 22,154 | 24,400 |
+| `options-narrow` | AAPL, calls within 10% | 30,599 | 7,331 | 8,100 |
+| `trendingSymbols` | US, 5 symbols (2 requests) | 12,083 | 804 | 900 |
+| `screener` | day_gainers, 5 rows | 16,092 | 3,085 | 3,400 |
+| `recommendationsBySymbol` | AAPL | 252 | 216 | 300 |
+| `insights` | AAPL, defaults | 46,163 | 4,941 | 5,500 |
+| `fundamentalsTimeSeries` | AAPL income statement, 2 years quarterly | 32,898 | 5,053 | 5,600 |
+| `priceStats` | 2 symbols against ^GSPC, 6 months | 48,969 | 1,031 | 1,200 |
+<!-- budget:end -->
+
+**Live canary.** The tests never touch Yahoo, so on their own they can't notice
+when Yahoo changes what it sends. [`canary/run.js`](canary/run.js) runs every tool
+through the real server against real Yahoo and checks that this README's promises
+still hold: a real quote for each asset class, the error rows and notes for
+unknown symbols and `BRK.B`, ISO dates, compact output, statement notes whose
+`fundamentalsTimeSeries` calls return figures, and that Yahoo still sends the
+false zeros the server removes. It checks shapes and rules, not prices. The
+[Canary workflow](.github/workflows/canary.yml) runs it every night and on demand;
+a broken promise turns the run red, with a report in its summary. Run it yourself
+with `npm run canary`. It makes about 30 requests, two seconds apart, and exits 0
+when everything held, 1 when a promise broke, and 2 when Yahoo couldn't be reached
+or blocked the runner, which proves nothing either way. GitHub's runners share
+addresses that Yahoo often blocks, so a run from your own connection is the surer
+check.
 
 ## Run locally
 
@@ -236,6 +291,41 @@ the secret is in the URL.
 
 In Claude, add a custom connector with the full URL of your hosted server. Other MCP clients that
 support Streamable HTTP work the same way.
+
+## When Yahoo misbehaves
+
+Yahoo's endpoints are unofficial and sometimes slow, failing or strict. The server
+copes on its own, the same way in every setup:
+
+- **Sessions renew themselves.** Yahoo's data needs a cookie and a matching "crumb".
+  When Yahoo rejects them, the call starts a new session and runs once more, so a
+  stale session no longer needs a restart.
+- **Requests time out and are retried.** Each request to Yahoo gets 10 seconds. A
+  network error, a timeout or an HTTP 500, 502, 503 or 504 is tried up to three times
+  in all, with a wait of up to a second between tries.
+- **Rate limits are not hammered.** An HTTP 429 comes back at once, without retries,
+  since Yahoo's limit lasts minutes and each retry counts against it. If Yahoo says how
+  long to wait (`Retry-After`), the server waits up to 5 seconds, or else passes the
+  wait on in the error.
+- **Every call has a deadline**, 20 seconds by default, retries included. Past it, the
+  call stops and the error says so.
+- **At most 4 requests are in flight at once**, so an assistant that fires many calls
+  together queues here rather than tripping Yahoo's rate limit.
+- **Nothing is cached** except the session: every call asks Yahoo, so data is as fresh
+  as Yahoo serves it. The session lives in memory, for the life of the process (on
+  Vercel, of each warm instance).
+- **Logs stay clean.** The server writes logs to stderr only (stdout carries the
+  protocol under stdio), never logs the crumb, and contacts no host but Yahoo.
+
+When retries run out or the deadline passes, the error says what was tried and what to
+do next. Two environment variables tune this, for every way of running the server:
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `YF_MCP_DEADLINE_MS` | `20000` | The longest one call may take, 1,000 to 300,000 ms. Keep it below your host's time limit for a request. |
+| `YF_MCP_CONCURRENCY` | `4` | Requests to Yahoo in flight at once, 1 to 32. |
+
+The code is in [`lib/resilience.js`](lib/resilience.js) and [`lib/client.js`](lib/client.js).
 
 ## Troubleshooting
 

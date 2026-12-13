@@ -1,0 +1,49 @@
+name: Canary
+
+# Runs the server against live Yahoo and checks the README's promises still
+# hold. Nightly and on demand only: never on pushes or pull requests, so a
+# fork's code never runs here and the tests never depend on Yahoo.
+on:
+  schedule:
+    - cron: "43 22 * * *" # 07:43 in Tokyo, after the US close
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canary
+  cancel-in-progress: false
+
+jobs:
+  canary:
+    # Forks keep the workflow file but should not poll Yahoo every night.
+    if: github.event_name == 'workflow_dispatch' || !github.event.repository.fork
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Exit 1 (a promise broke) fails the run. Exit 2 means Yahoo blocked
+      # this runner, which GitHub's shared addresses often are: that is a
+      # warning, not a failure, since nothing is known to be broken.
+      - name: Check the promises against live Yahoo
+        run: |
+          set +e
+          node canary/run.js --json canary-report.json
+          code=$?
+          set -e
+          echo "::group::JSON report"
+          cat canary-report.json 2>/dev/null || echo "no report written"
+          echo "::endgroup::"
+          if [ "$code" = 2 ]; then
+            echo "::warning title=Canary inconclusive::Yahoo rate-limited or blocked this runner, so some promises went unchecked. Run the workflow again later, or npm run canary from another network."
+            exit 0
+          fi
+          exit "$code"
