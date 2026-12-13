@@ -586,6 +586,15 @@ let drag; // { id, from } while a mouse or pen button is down
 const fingers = new Map(); // touch pointer id → bar position
 let touched; // { id, from } while one finger is down
 let lastTap; // { at, x } of the last tap, to tell a double tap
+// A double tap, generously: a host that watches for its own double-tap
+// gesture can hold the second tap back for a third of a second or more.
+// And a tap on the point already being read, however much later, lets go
+// of it too.
+function isSecondTap(event) {
+  const moved = Math.abs(event.clientX - lastTap.x);
+  if (event.timeStamp - lastTap.at < 700 && moved < 48) return true;
+  return moved < 20 && (Number.isInteger(state.hover) || Boolean(state.select));
+}
 
 el.plot.addEventListener("pointerdown", (event) => {
   const index = pointerIndex(event);
@@ -597,7 +606,7 @@ el.plot.addEventListener("pointerdown", (event) => {
       touched = undefined;
       state.hover = undefined;
       setSelect(a, b);
-    } else if (lastTap && event.timeStamp - lastTap.at < 350 && Math.abs(event.clientX - lastTap.x) < 32) {
+    } else if (lastTap && isSecondTap(event)) {
       // A second tap in the same place puts the chart back as it was shown.
       lastTap = undefined;
       touched = undefined;
