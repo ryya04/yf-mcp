@@ -122,7 +122,7 @@ test("chart ui: one bar, or none, has no labels and does not throw", () => {
 });
 
 const PAYLOAD = {
-  v: 1,
+  v: 2,
   symbol: "AAPL",
   range: "6mo",
   interval: "1d",
@@ -143,9 +143,13 @@ test("chart ui: reads the rows from _meta, from the text, or learns it has to as
   assert.equal(readResult(withMeta).payload, PAYLOAD);
   assert.deepEqual(readResult({ content: [{ type: "text", text: JSON.stringify(PAYLOAD) }] }).payload, PAYLOAD);
   assert.deepEqual(readResult({ content: [{ type: "text", text: JSON.stringify(summary) }] }), { kind: "summary", summary });
-  for (const bad of [undefined, {}, { content: [] }, { content: [{ type: "text", text: "not json" }] }, { content: [{ type: "text", text: "[1]" }] }, { _meta: { [META_KEY]: { v: 2, rows: [] } } }]) {
+  for (const bad of [undefined, {}, { content: [] }, { content: [{ type: "text", text: "not json" }] }, { content: [{ type: "text", text: "[1]" }] }]) {
     assert.equal(readResult(bad).kind, "error", JSON.stringify(bad));
   }
+  // Rows in another version's shape mean the host is showing an old copy of
+  // the page: it says so, and does not draw them wrongly.
+  assert.equal(readResult({ _meta: { [META_KEY]: { v: 1, rows: [] } } }).kind, "stale");
+  assert.equal(readResult({ content: [{ type: "text", text: JSON.stringify({ v: 3, rows: [] }) }] }).kind, "stale");
 });
 
 test("chart ui: a tool error is shown without its label or its advice to the assistant", () => {
@@ -178,11 +182,11 @@ test("chart ui: a stretch is measured between its two bars, whichever was picked
   assert.deepEqual(changeBetween(s, 2, 0), changeBetween(s, 0, 2));
   assert.equal(changeBetween(s, 0, 1).dir, -1);
   assert.equal(changeBetween(s, 1, 1).dir, 0);
-  assert.equal(changeBetween(toSeries({ v: 1, rows: [[1, 0, 1], [2, 5, 1]] }), 0, 1).pct, undefined);
+  assert.equal(changeBetween(toSeries({ v: 2, rows: [[1, 0, 1], [2, 5, 1]] }), 0, 1).pct, undefined);
 });
 
 test("chart ui: bars outside regular hours are told apart, and the change is the regular session's", () => {
-  const day = { v: 1, baseline: 100, regular: [2000, 4000], rows: [[1000, 101, 1], [2000, 105, 1], [3000, 110, 1], [4000, 112, 1], [5000, 113, 1]] };
+  const day = { v: 2, baseline: 100, regular: [2000, 4000], rows: [[1000, 101, 1], [2000, 105, 1], [3000, 110, 1], [4000, 112, 1], [5000, 113, 1]] };
   const s = toSeries(day);
   assert.deepEqual([s.r0, s.r1], [1, 2]);
   assert.equal(changeAt(s).price, 110);
@@ -195,14 +199,14 @@ test("chart ui: bars outside regular hours are told apart, and the change is the
 });
 
 test("chart ui: odd payloads do not throw", () => {
-  const empty = toSeries({ v: 1, rows: [] });
+  const empty = toSeries({ v: 2, rows: [] });
   assert.equal(empty.n, 0);
   assert.equal(empty.hasVolume, false);
   assert.equal(changeAt(empty).dir, 0);
-  const junk = toSeries({ v: 1, rows: [null, "x", [1], [1, "5"], [5, 1]], dividends: "no", splits: [null, {}] });
+  const junk = toSeries({ v: 2, rows: [null, "x", [1], [1, "5"], [5, 1]], dividends: "no", splits: [null, {}] });
   assert.equal(junk.n, 1);
   assert.equal(junk.baseline, 1);
-  assert.equal(changeAt(toSeries({ v: 1, baseline: 0, rows: [[1, 1, 1]] })).pct, undefined);
+  assert.equal(changeAt(toSeries({ v: 2, baseline: 0, rows: [[1, 1, 1]] })).pct, undefined);
 });
 
 test("chart ui: numbers and dates follow the locale and the exchange's zone", () => {

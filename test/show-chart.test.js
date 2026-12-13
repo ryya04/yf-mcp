@@ -1,9 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { createMcpHandler, UI_EXTENSION, UI_MIME_TYPE } from "../lib/server.js";
-import { CHART_META_KEY, CHART_RESOURCE_URI, MAX_BARS, RANGE_NAMES, fetchMarketCap, fetchShowChart, resolveRange, shapeShowChart } from "../lib/show-chart.js";
+import CHART_HTML from "../lib/ui/chart-html.js";
+import { PAYLOAD_VERSION as PAGE_PAYLOAD_VERSION } from "../ui/chart/data.js";
+import { CHART_META_KEY, CHART_RESOURCE_URI, MAX_BARS, PAYLOAD_VERSION, RANGE_NAMES, fetchMarketCap, fetchShowChart, resolveRange, shapeShowChart } from "../lib/show-chart.js";
 
 const NOW = new Date("2026-12-13T15:00:00Z");
 const sec = (iso) => Date.parse(iso) / 1000;
@@ -76,7 +79,7 @@ test("showChart: the summary has the numbers and no rows; the rows go to the wid
     },
   );
   assert.match(value.note, /chart/);
-  assert.equal(meta.v, 1);
+  assert.equal(meta.v, PAYLOAD_VERSION);
   assert.deepEqual(meta.columns, ["t", "c", "v"]);
   assert.deepEqual(meta.rows[1], [sec("2026-12-10T14:30:00Z"), 104.1235, 1000]);
   assert.equal(meta.regular, undefined);
@@ -361,7 +364,7 @@ test("showChartData returns the rows as the result itself", async () => {
   const { client } = chartClient(DAILY);
   const result = await rpc(createMcpHandler({ client }), "tools/call", { name: "showChartData", arguments: { symbol: "AAPL", range: "1y" } });
   const payload = JSON.parse(result.content[0].text);
-  assert.equal(payload.v, 1);
+  assert.equal(payload.v, PAYLOAD_VERSION);
   assert.equal(payload.range, "1y");
   assert.equal(payload.rows.length, 2);
   assert.equal(result._meta, undefined);
@@ -395,6 +398,21 @@ test("the chart page is served as an MCP Apps resource", async () => {
   assert.match(contents[0].text, /^<!doctype html>/);
   // No exceptions to the host's content security policy are asked for.
   assert.deepEqual(contents[0]._meta, { ui: { prefersBorder: false } });
+});
+
+test("the chart page's address changes with the page, and older addresses still get the current page", async () => {
+  // A host may keep a page for as long as its address is the same.
+  const digest = createHash("sha256").update(CHART_HTML).digest("hex").slice(0, 10);
+  assert.equal(CHART_RESOURCE_URI, `ui://yf-mcp/chart-${digest}.html`);
+  // A host holding an older tool list asks for an older address.
+  const handler = createMcpHandler({ client: {} });
+  for (const uri of ["ui://yf-mcp/chart.html", "ui://yf-mcp/chart-0000000000.html"]) {
+    const { contents } = await rpc(handler, "resources/read", { uri });
+    assert.equal(contents[0].text, CHART_HTML, uri);
+    assert.equal(contents[0].mimeType, UI_MIME_TYPE);
+  }
+  // The page and the server agree on the shape of the rows.
+  assert.equal(PAYLOAD_VERSION, PAGE_PAYLOAD_VERSION);
 });
 
 // ---- Over stdio, where the client says what it supports ------------------------

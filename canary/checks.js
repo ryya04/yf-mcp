@@ -351,7 +351,7 @@ export function buildChecks({ now = Date.now(), client, createHandler } = {}) {
         for (const key of ["start", "last", "changePct", "high", "low"]) t.ok(isNum(json[key]), `summary.${key} is ${show(json[key])}`);
         t.ok(json.low <= json.last && json.last <= json.high, `last outside low..high: ${show(json)}`);
         const payload = meta?.["yf-mcp/chart"];
-        if (!t.ok(payload?.v === 1 && Array.isArray(payload.rows), `no rows for the widget in _meta: ${show(meta)}`)) return;
+        if (!t.ok(payload?.v === 2 && Array.isArray(payload.rows), `no rows for the widget in _meta: ${show(meta)}`)) return;
         t.ok(payload.rows.length === json.bars && json.bars >= 60, `${payload.rows.length} rows, summary says ${json.bars}`);
         t.ok(
           payload.rows.every((r) => r.length === 3 && Number.isInteger(r[0]) && isNum(r[1])),
@@ -364,7 +364,7 @@ export function buildChecks({ now = Date.now(), client, createHandler } = {}) {
         // One trading day, however long ago the last one was: its regular
         // hours, with the pre-market before and the after-hours behind.
         const day = await call("showChartData", { symbol: "AAPL", range: "1d" });
-        if (!t.ok(!day.isError && day.json?.v === 1, `showChartData failed: ${show(day.text)}`)) return;
+        if (!t.ok(!day.isError && day.json?.v === 2, `showChartData failed: ${show(day.text)}`)) return;
         const span = day.json.rows.at(-1)[0] - day.json.rows[0][0];
         t.ok(day.json.rows.length >= 30 && span <= 16 * 3600, `1d is ${day.json.rows.length} rows over ${span} seconds`);
         const [open, close] = day.json.regular ?? [];
@@ -373,7 +373,7 @@ export function buildChecks({ now = Date.now(), client, createHandler } = {}) {
         // The whole history starts at the first trade, not where Yahoo's
         // monthly bars start (1985).
         const all = await call("showChartData", { symbol: "AAPL", range: "max" });
-        if (!t.ok(!all.isError && all.json?.v === 1, `showChartData max failed: ${show(all.text)}`)) return;
+        if (!t.ok(!all.isError && all.json?.v === 2, `showChartData max failed: ${show(all.text)}`)) return;
         t.ok(all.json.interval === "1mo" && all.json.rows[0][0] < Date.UTC(1981, 0, 1) / 1000, `max starts ${new Date(all.json.rows[0][0] * 1000).toISOString()}, by ${all.json.interval}`);
       },
     },

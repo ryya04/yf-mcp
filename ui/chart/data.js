@@ -27,12 +27,17 @@ export function errorLine(text) {
   return (line || "The request failed.").slice(0, 300);
 }
 
-const isPayload = (p) => p && typeof p === "object" && p.v === 1 && Array.isArray(p.rows);
+// The shape of rows this page draws: PAYLOAD_VERSION in lib/show-chart.js.
+export const PAYLOAD_VERSION = 2;
+const hasRows = (p) => p && typeof p === "object" && Number.isInteger(p.v) && Array.isArray(p.rows);
+const isPayload = (p) => hasRows(p) && p.v === PAYLOAD_VERSION;
 
 // One tool result is one of:
 //   { kind: "data", payload }   rows to draw
 //   { kind: "summary", summary } the assistant's summary only: the widget
 //                                has to ask for its rows
+//   { kind: "stale" }           rows in a shape this page was not built
+//                                for: the host is showing an old copy of it
 //   { kind: "error", message }
 export function readResult(result) {
   const text = firstText(result);
@@ -41,6 +46,7 @@ export function readResult(result) {
   if (isPayload(fromMeta)) return { kind: "data", payload: fromMeta };
   const json = text === undefined ? undefined : parse(text);
   if (isPayload(json)) return { kind: "data", payload: json };
+  if (hasRows(fromMeta) || hasRows(json)) return { kind: "stale" };
   if (json && typeof json === "object" && typeof json.symbol === "string") return { kind: "summary", summary: json };
   return { kind: "error", message: "The chart data could not be read." };
 }

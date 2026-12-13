@@ -418,6 +418,13 @@ function accept(result, range) {
     load(read.summary.range ?? state.args?.range ?? "6mo", { symbol: read.summary.symbol, quiet: true });
     return true;
   }
+  // An old copy of this page cannot be mended by asking again.
+  if (read.kind === "stale") {
+    showNotice();
+    showMessage(text.stale);
+    renderAll();
+    return false;
+  }
   fail(read.kind === "error" ? read.message : text.failed, range);
   return false;
 }
