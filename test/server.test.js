@@ -150,6 +150,29 @@ test("an unknown share class is pointed to the hyphen spelling, in errors too", 
   );
   ({ result } = await call("quoteSummary", { symbol: "7203.T" }, notFound));
   assert.doesNotMatch(result.content[0].text, /hyphen/);
+  // quoteSummary and options answer BRK.B with something the library rejects.
+  const invalid = Object.assign(new Error("Failed Yahoo Schema validation"), { name: "FailedYahooValidationError" });
+  ({ result } = await call("options", { symbol: "BRK.B" }, () => {
+    throw invalid;
+  }));
+  assert.match(result.content[0].text, /check it with search\. If this is a share class, .* try BRK-B\. Otherwise Yahoo/);
+  ({ result } = await call("quoteSummary", { symbol: "BRK.B", modules: ["assetProfile"] }, () => {
+    throw new Error("No fundamentals data found for symbol: BRK.B");
+  }));
+  assert.match(result.content[0].text, /Check the symbol with search\. .* try BRK-B\.$/);
+  ({ result } = await call("insights", { symbol: "BRK.B" }, { symbol: "BRK.B", sigDevs: [] }));
+  assert.match(JSON.parse(result.content[0].text).note, /check it with search\. If this is a share class, .* try BRK-B\. Otherwise use quoteSummary/);
+});
+
+test("fundamentalsTimeSeries says so when Yahoo has nothing", async () => {
+  const args = { statement: "financials", type: "annual", period1: "2024-01-01" };
+  let { result } = await call("fundamentalsTimeSeries", { symbol: "BRK.B", ...args }, []);
+  assert.deepEqual(JSON.parse(result.content[0].text), {
+    rows: [],
+    note: "Yahoo has no statement figures for this symbol and period. Check the symbol with search, or use an earlier period1. If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
+  });
+  ({ result } = await call("fundamentalsTimeSeries", { symbol: "AAPL", ...args }, [{ date: "2025-09-30", netIncome: 1 }]));
+  assert.deepEqual(JSON.parse(result.content[0].text), [{ date: "2025-09-30", netIncome: 1 }]);
 });
 
 test("a comma-separated string is split into symbols, for every tool that takes symbols", async () => {
