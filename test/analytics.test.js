@@ -841,3 +841,19 @@ test("a series that never moves has no beta or correlation, and says why", () =>
   assert.ok(!out.columns.includes("beta"));
   assert.match(out.note, /Beta and correlation left out for AAA \(a price that never moved\)\./);
 });
+
+test("in a table, a price return equal to the total return is shown, not left as null", () => {
+  const dates = weekdays("2026-01-02", 3);
+  const out = shapePriceStats(
+    [
+      { symbol: "DIV", result: chart({ symbol: "DIV", rows: [[dates[0], 100, 98], [dates[1], 101, 100], [dates[2], 102, 102]] }) },
+      { symbol: "NODIV", result: chart({ symbol: "NODIV", rows: rowsOf(dates, [100, 110, 121]) }) },
+    ],
+    P,
+  );
+  const at = (name) => out.columns.indexOf(name);
+  const nodiv = out.rows.find((r) => r[0] === "NODIV");
+  assert.notEqual(at("priceReturnPct"), -1);
+  assert.equal(nodiv[at("priceReturnPct")], nodiv[at("returnPct")]);
+  assert.equal(nodiv[at("priceReturnPct")], 21);
+});

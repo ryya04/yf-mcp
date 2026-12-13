@@ -90,8 +90,8 @@ For up to 10 symbols over the same period (default: the last year) it returns:
 
 - the dates and number of closes used (`from`, `to`, `bars`), the `start` and `end`
   closes, and the period's `high` and `low` with their dates;
-- `returnPct` (total return, with dividends), `priceReturnPct` (without dividends, given
-  when it differs) and `annualReturnPct`;
+- `returnPct` (total return, with dividends), `priceReturnPct` (without dividends; a
+  single symbol leaves it out when it equals `returnPct`) and `annualReturnPct`;
 - `volatilityPct`, `maxDrawdownPct` with `drawdownPeak` and `drawdownTrough`, and the
   best and worst day;
 - moving averages (`sma50`, `sma200` by default; `sma` picks others) and how far the last
