@@ -71,3 +71,50 @@ export async function callTool(client, name, args) {
   const { result } = await res.json();
   return { isError: result.isError === true, text: result.content[0].text };
 }
+
+// A clock for createClient whose timers fire in order of their due time as
+// soon as nothing else is running, so waits take no real time. "Nothing
+// else running" is twenty turns of the event loop with the timer still
+// due, which is plenty here: the fakes do no real I/O. `waits` lists every
+// timer's length in the order set.
+export function fakeClock(start = Date.UTC(2026, 11, 14, 15)) {
+  let now = start;
+  let lastId = 0;
+  let pumping = false;
+  const timers = new Map();
+  const waits = [];
+  const idle = async () => {
+    for (let i = 0; i < 20; i++) await new Promise((resolve) => setImmediate(resolve));
+  };
+  async function pump() {
+    if (pumping) return;
+    pumping = true;
+    try {
+      while (timers.size) {
+        await idle();
+        if (!timers.size) break;
+        const [id, timer] = [...timers].reduce((a, b) => (b[1].at < a[1].at ? b : a));
+        timers.delete(id);
+        now = Math.max(now, timer.at);
+        timer.fn();
+      }
+    } finally {
+      pumping = false;
+    }
+  }
+  return {
+    now: () => now,
+    setTimeout(fn, ms) {
+      const id = ++lastId;
+      timers.set(id, { fn, at: now + ms });
+      waits.push(ms);
+      pump();
+      return id;
+    },
+    clearTimeout(id) {
+      timers.delete(id);
+    },
+    waits,
+    elapsed: () => now - start,
+  };
+}

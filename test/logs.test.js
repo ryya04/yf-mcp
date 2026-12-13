@@ -2,16 +2,16 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createClient } from "../lib/client.js";
 import { createLogger, createRedactor } from "../lib/logger.js";
-import { callTool, fakeYahoo } from "./fake-yahoo.js";
+import { callTool, fakeClock, fakeYahoo } from "./fake-yahoo.js";
 
 const CRUMB = "s3cretCrumb42";
 
-// Records everything written to stdout, stderr and the console while `run`
-// runs, without letting it through.
+// Records what the library prints to the console and what the client logs
+// (its `write`) while `run` runs, without letting it through. (Mocking
+// process.stdout.write itself would swallow the test runner's own messages,
+// which travel on stdout; the library never writes to it directly.)
 async function captureOutput(t, run) {
   const out = { stdout: [], stderr: [] };
-  t.mock.method(process.stdout, "write", (chunk) => out.stdout.push(String(chunk)) > -1);
-  t.mock.method(process.stderr, "write", (chunk) => out.stderr.push(String(chunk)) > -1);
   for (const name of ["log", "info", "debug", "dir", "table"]) {
     t.mock.method(console, name, (...args) => out.stdout.push(args.map(String).join(" ")));
   }
@@ -19,7 +19,7 @@ async function captureOutput(t, run) {
     t.mock.method(console, name, (...args) => out.stderr.push(args.map(String).join(" ")));
   }
   try {
-    return { result: await run(), out };
+    return { result: await run((line) => out.stderr.push(line)), out };
   } finally {
     t.mock.restoreAll();
   }
@@ -34,8 +34,9 @@ const failures = [
 for (const [what, respond, expected] of failures) {
   test(`logs: ${what} leaves no crumb in any output and keeps the error text`, async (t) => {
     const yahoo = fakeYahoo({ crumbs: [CRUMB], routes: [[/quoteSummary/, respond]] });
-    const client = createClient({ fetch: yahoo.fetch });
-    const { result, out } = await captureOutput(t, () => callTool(client, "quoteSummary", { symbol: "AAPL" }));
+    const { result, out } = await captureOutput(t, (write) =>
+      callTool(createClient({ fetch: yahoo.fetch, write, clock: fakeClock() }), "quoteSummary", { symbol: "AAPL" }),
+    );
     assert.equal(result.isError, true);
     assert.match(result.text, expected);
     assert.ok(yahoo.dataRequests()[0].url.includes(`crumb=${CRUMB}`), "the crumb was in the request URL");
@@ -48,7 +49,7 @@ for (const [what, respond, expected] of failures) {
 test("logs: Yahoo's own JSON errors still reach the library's parsing", async (t) => {
   const body = { quoteSummary: { result: null, error: { code: "Not Found", description: "Quote not found for symbol: NOPE" } } };
   const yahoo = fakeYahoo({ crumbs: [CRUMB], routes: [[/quoteSummary/, () => Response.json(body, { status: 404 })]] });
-  const { result, out } = await captureOutput(t, () => callTool(createClient({ fetch: yahoo.fetch }), "quoteSummary", { symbol: "NOPE" }));
+  const { result, out } = await captureOutput(t, (write) => callTool(createClient({ fetch: yahoo.fetch, write }), "quoteSummary", { symbol: "NOPE" }));
   assert.equal(result.text, "Error: Quote not found for symbol: NOPE. Check the symbol with search.");
   assert.deepEqual(out.stdout, []);
   assert.deepEqual(out.stderr, []);
