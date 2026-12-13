@@ -35,7 +35,8 @@ The tokens are in [`tokens.css`](tokens.css); every widget starts from them.
    line moves from its old shape into its new one in about a third of a second, quick
    at first and easing to rest, and the scale glides with it: each guide slides from
    where its price was to where it is, the old ones fading as the new ones appear. The dates do the same along the bottom:
-   a longer range's dates come in from the side while the old ones close up. Nothing bounces or draws itself in, and nothing moves
+   a longer range's dates come in from the side while the old ones close up. Volume
+   bars and the dividend and split marks fade from the old to the new. Nothing bounces or draws itself in, and nothing moves
    under `prefers-reduced-motion`.
 7. **States.** Loading keeps the last chart, dimmed. An error is one calm sentence and a
    Retry button, and leaves the last chart in place when there is one. No data, or a

@@ -282,7 +282,7 @@ function renderPlot() {
     morph: state.morph && { ...state.morph, k: eased },
   });
   // The next range starts from this line, where it has come to rest.
-  if (!state.morph) state.rest = state.geometry?.py && { py: state.geometry.py, scale: state.geometry.scale, axis: state.geometry.axis };
+  if (!state.morph) state.rest = state.geometry?.py && (({ py, scale, axis, volume, dots }) => ({ py, scale, axis, volume, dots }))(state.geometry);
   if (state.morph) {
     if (eased >= 1) state.morph = undefined;
     schedulePlot();

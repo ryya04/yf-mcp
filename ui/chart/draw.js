@@ -122,19 +122,27 @@ export function draw(canvas, view) {
   ticks.forEach((t, k) => guide(t, labels[k], glide));
 
   // Volume, in its own band under the prices.
+  // On the way from another range the old bars fade out as these fade in.
+  const fade = view.morph ? view.morph.k : 1;
+  const volume = [];
   if (volumeH) {
     let max = 0;
     for (let i = 0; i < n; i++) if (series.v[i] > max) max = series.v[i];
     const w = Math.max(1, Math.min(14, Math.floor(step * 0.7)));
     for (let i = 0; i < n; i++) {
       if (!series.v[i]) continue;
-      const h = Math.max(1, (series.v[i] / max) * volumeH);
-      ctx.globalAlpha = 0.3;
-      ctx.fillStyle = colors.ink3;
-      ctx.fillRect(Math.round(x(i) - w / 2), bottom - h, w, h);
+      volume.push([Math.round(x(i) - w / 2), Math.max(1, (series.v[i] / max) * volumeH), w]);
     }
-    ctx.globalAlpha = 1;
   }
+  ctx.fillStyle = colors.ink3;
+  for (const [bars, alpha] of [
+    [fade < 1 ? (view.morph.volume ?? []) : [], 1 - fade],
+    [volume, fade],
+  ]) {
+    ctx.globalAlpha = 0.3 * alpha;
+    for (const [bx, h, w] of bars) ctx.fillRect(bx, bottom - h, w, h);
+  }
+  ctx.globalAlpha = 1;
 
   // The previous close, on a one-day chart.
   if (baseLabel !== undefined) {
@@ -253,18 +261,29 @@ export function draw(canvas, view) {
   const dividends = [...series.events.values()].filter((list) => !list.some((e) => e.kind === "split")).length;
   const crowded = dividends * 16 > plotW;
   const markR = 3.5;
+  const dots = [];
   for (const [index, list] of series.events) {
-    const cx = x(index);
     const split = list.some((e) => e.kind === "split");
     if (!split && crowded) continue;
-    ctx.beginPath();
-    ctx.arc(cx, half(bottom), markR, 0, Math.PI * 2);
-    ctx.fillStyle = split ? colors.ink2 : colors.bg;
-    ctx.fill();
-    ctx.lineWidth = 1.25;
-    ctx.strokeStyle = colors.ink2;
-    ctx.stroke();
+    dots.push([x(index), split]);
   }
+  // They fade as the volume does on a change of range.
+  for (const [marks, alpha] of [
+    [fade < 1 ? (view.morph.dots ?? []) : [], 1 - fade],
+    [dots, fade],
+  ]) {
+    ctx.globalAlpha = alpha;
+    for (const [cx, split] of marks) {
+      ctx.beginPath();
+      ctx.arc(cx, half(bottom), markR, 0, Math.PI * 2);
+      ctx.fillStyle = split ? colors.ink2 : colors.bg;
+      ctx.fill();
+      ctx.lineWidth = 1.25;
+      ctx.strokeStyle = colors.ink2;
+      ctx.stroke();
+    }
+  }
+  ctx.globalAlpha = 1;
 
   // A measured stretch: its two ends, and a wash of the direction's colour
   // between them.
@@ -305,7 +324,7 @@ export function draw(canvas, view) {
     dot(ctx, x(hover), py[hover], 4, hover >= r0 && hover <= r1 ? tone : colors.ink3, colors.bg);
   }
 
-  return { left, width: plotW, n, top, bottom, priceBottom, x, y, py: settled, scale: { lo, hi, ticks, labels }, axis: { t: series.t, n, left, width: plotW, labels: drawn } };
+  return { left, width: plotW, n, top, bottom, priceBottom, x, y, py: settled, scale: { lo, hi, ticks, labels }, axis: { t: series.t, n, left, width: plotW, labels: drawn }, volume, dots };
 }
 
 // The line is drawn as a smooth curve through every price. These are the
