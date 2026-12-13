@@ -1,0 +1,64 @@
+name: Bug report
+description: A tool returned a wrong value, an error you couldn't act on, or nothing at all.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. For a security problem, don't use this form; see SECURITY.md.
+
+        The most useful report has the exact tool call and what came back, so it can be turned into a test.
+  - type: input
+    id: version
+    attributes:
+      label: yf-mcp version
+      description: The `serverInfo.version` your client shows, or the npm or Docker tag you installed.
+      placeholder: 0.3.0
+    validations:
+      required: true
+  - type: dropdown
+    id: runtime
+    attributes:
+      label: How do you run it?
+      options:
+        - Locally over stdio (npx, node or the Claude Desktop bundle)
+        - Vercel
+        - Docker
+        - Node with --http
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: client
+    attributes:
+      label: MCP client
+      description: Which client and version, for example Claude Desktop 1.2, Claude Code 2.1, VS Code.
+  - type: textarea
+    id: call
+    attributes:
+      label: Tool call
+      description: The tool name and its arguments, as JSON.
+      render: json
+      placeholder: '{"name": "quote", "arguments": {"symbols": ["AAPL"]}}'
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: What came back
+      description: The result or error text. Remove anything private; never paste your MCP_SECRET or full server URL.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+      description: If a number is wrong, say where you saw the right one (for example the Yahoo Finance page for the symbol) and when.
+    validations:
+      required: true
+  - type: input
+    id: node
+    attributes:
+      label: Node.js version
+      description: Output of `node --version`, for local and Node installs.
