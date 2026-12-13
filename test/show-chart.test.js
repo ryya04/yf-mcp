@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createMcpHandler, UI_EXTENSION, UI_MIME_TYPE } from "../lib/server.js";
 import CHART_HTML from "../lib/ui/chart-html.js";
 import { PAYLOAD_VERSION as PAGE_PAYLOAD_VERSION } from "../ui/chart/data.js";
-import { CHART_META_KEY, CHART_RESOURCE_URI, MAX_BARS, PAYLOAD_VERSION, RANGE_NAMES, fetchFacts, fetchShowChart, resolveRange, shapeShowChart } from "../lib/show-chart.js";
+import { CHART_META_KEY, CHART_RESOURCE_URI, MAX_BARS, THIN_ABOVE, PAYLOAD_VERSION, RANGE_NAMES, fetchFacts, fetchShowChart, resolveRange, shapeShowChart } from "../lib/show-chart.js";
 
 const NOW = new Date("2026-12-13T15:00:00Z");
 const sec = (iso) => Date.parse(iso) / 1000;
@@ -297,9 +297,10 @@ test("showChart: no prices is a summary that says so, not an error", () => {
 });
 
 test("showChart: the most the widget can be sent stays a modest size", () => {
-  // A full chart of five-minute bars at realistic prices and volumes.
-  const quotes = Array.from({ length: MAX_BARS }, (_, i) => bar(new Date(Date.UTC(2026, 0, 1) + i * 300000).toISOString(), 47123.4567 + i, { volume: 123456789 + i }));
-  const { meta } = shapeShowChart({ meta: { instrumentType: "CRYPTOCURRENCY" }, quotes }, { symbol: "X", range: "1y", interval: "5m" });
+  // A full chart of daily bars at realistic prices and volumes. (Intraday
+  // bars over a long range are joined well before this many.)
+  const quotes = Array.from({ length: MAX_BARS + 50 }, (_, i) => bar(new Date(Date.UTC(2018, 0, 1) + i * 86400000).toISOString(), 47123.4567 + i, { volume: 123456789 + i }));
+  const { meta } = shapeShowChart({ meta: { instrumentType: "CRYPTOCURRENCY" }, quotes }, { symbol: "X", range: "max", interval: "1d" });
   assert.equal(meta.rows.length, MAX_BARS);
   assert.ok(JSON.stringify(meta).length < 70_000, `${JSON.stringify(meta).length} characters`);
 });
@@ -581,4 +582,19 @@ test("showChart: the dividend yield of a share quoted in pence is not a hundred 
   assert.equal((await fetchFacts(quote({ currency: "GBp", dividendYield: 3.35, trailingAnnualDividendYield: 0.0004086818 }), "SHEL.L")).yield, 0.0335);
   assert.equal(await fetchFacts(quote({ currency: "GBp", trailingAnnualDividendYield: 0.0004086818 }), "SHEL.L"), undefined);
   assert.equal((await fetchFacts(quote({ currency: "USD", trailingAnnualDividendYield: 0.0031 }), "AAPL")).yield, 0.0031);
+});
+
+test("showChart: three months are drawn by the hour, and a market that never shuts is thinned", () => {
+  assert.equal(resolveRange("3mo", undefined, NOW).interval, "1h");
+  // 2160 hourly bars of a coin: joined five at a time, ending on the latest.
+  const quotes = [];
+  for (let i = 0; i < 2160; i++) quotes.push(bar(new Date(Date.parse("2026-09-13T00:00:00Z") + i * 3600000).toISOString(), i + 1, { volume: 2 }));
+  const { value, meta } = shapeShowChart({ meta: { instrumentType: "CRYPTOCURRENCY" }, quotes }, { symbol: "BTC-USD", range: "3mo", interval: "1h", since: "2026-09-13" });
+  assert.ok(meta.rows.length <= THIN_ABOVE && meta.rows.length > THIN_ABOVE / 2, String(meta.rows.length));
+  assert.equal(value.last, 2160, "the last close is still the latest price");
+  assert.equal(meta.rows[0][0], sec("2026-09-13T00:00:00Z"), "the range still starts where it did");
+  assert.equal(meta.rows.at(-1)[2], 10, "a joined bar carries its bars' volume");
+  // A stock's three months by the hour are under the limit and left alone.
+  const few = quotes.slice(0, 440);
+  assert.equal(shapeShowChart({ meta: {}, quotes: few }, { symbol: "AAPL", range: "3mo", interval: "1h" }).meta.rows.length, 440);
 });

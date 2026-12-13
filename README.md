@@ -123,7 +123,8 @@ puts a price chart in the conversation:
 ![The price chart: AAPL over six months, with a stretch measured by dragging](docs/chart.png)
 
 - **Ranges** 1D, 5D, 1M, 3M, 6M, YTD, 1Y, 5Y and Max, each with a bar size that suits it
-  (5 minutes for a day, a day for six months, a week or a month for the whole history,
+  (5 minutes for a day, an hour for one to three months, a day for six months, a week or
+  a month for the whole history,
   which goes back to the first trade). A switch is fetched by the chart itself and does
   not go through the assistant.
 - **A smooth line** in the colour of the change it shows, with volume underneath,
