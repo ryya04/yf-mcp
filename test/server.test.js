@@ -7,6 +7,7 @@ import {
   FundamentalsTimeSeries_Types,
 } from "yahoo-finance2/modules/fundamentalsTimeSeries";
 import { errorHint, errorMessage } from "../lib/errors.js";
+import { DEFAULT_LINES } from "../lib/fundamentals.js";
 import { createMcpHandler, okResult } from "../lib/server.js";
 import { FUNDAMENTALS_MODULES, FUNDAMENTALS_TYPES, QUOTE_SUMMARY_MODULES, getToolNames } from "../lib/tools.js";
 
@@ -180,11 +181,31 @@ test("fundamentalsTimeSeries says so when Yahoo has nothing", async () => {
   const args = { statement: "financials", type: "annual", period1: "2024-01-01" };
   let { result } = await call("fundamentalsTimeSeries", { symbol: "BRK.B", ...args }, []);
   assert.deepEqual(JSON.parse(result.content[0].text), {
-    rows: [],
-    note: "Yahoo has no statement figures for this symbol and period. Check the symbol with search, or use an earlier period1. If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
+    symbol: "BRK.B",
+    statement: "financials",
+    type: "annual",
+    periods: [],
+    lines: {},
+    note:
+      "Yahoo has no statement figures for this symbol and period. Funds, ETFs and indexes have none. " +
+      "If the symbol may be wrong, check it with search, or use an earlier period1 or leave it out. " +
+      "If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
   });
+  // The fake client never fetches, so the table comes from the library's
+  // rows, which carry no currency.
   ({ result } = await call("fundamentalsTimeSeries", { symbol: "AAPL", ...args }, [{ date: "2025-09-30", netIncome: 1 }]));
-  assert.deepEqual(JSON.parse(result.content[0].text), [{ date: "2025-09-30", netIncome: 1 }]);
+  assert.deepEqual(JSON.parse(result.content[0].text), {
+    symbol: "AAPL",
+    statement: "financials",
+    type: "annual",
+    periods: ["2025-09-30"],
+    lines: { netIncome: [1] },
+    noValues: DEFAULT_LINES.financials.filter((field) => field !== "netIncome"),
+    note:
+      'Yahoo sent no totalRevenue, basicEPS, dilutedEPS, dilutedAverageShares here. For revenue and EPS history, call quoteSummary with modules ["earnings"]: ' +
+      "4 years and 4 quarters of revenue and earnings, and EPS for the last 4 quarters. " +
+      "Yahoo's currency was not available this time, and a value Yahoo reported as 0 shows as null.",
+  });
 });
 
 test("a comma-separated string is split into symbols, for every tool that takes symbols", async () => {
@@ -402,7 +423,11 @@ test("fundamentalsTimeSeries maps statement to module", async () => {
     type: "annual",
     period1: "2022-01-01",
   });
-  assert.deepEqual(calls[0].args, ["AAPL", { type: "annual", period1: "2022-01-01", module: "cash-flow" }]);
+  assert.deepEqual(calls[0].args.slice(0, 2), ["AAPL", { type: "annual", period1: "2022-01-01", module: "cash-flow" }]);
+  // Yahoo's own answer is read through a fetch handed to the library, and
+  // the library's result check, which rejects every trailing answer, is off.
+  assert.equal(calls[0].args[2].validateResult, false);
+  assert.equal(typeof calls[0].args[2].fetch, "function");
 });
 
 test("search, options, recommendations and insights pass their arguments", async () => {

@@ -31,7 +31,7 @@ defaults to now.
 | `screener` | One of Yahoo's ready-made screens | `screen`, `count`, `lang`, `region` |
 | `recommendationsBySymbol` | Similar symbols | `symbols` |
 | `insights` | Outlook, valuation, reports, developments | `symbol`, `reportsCount` |
-| `fundamentalsTimeSeries` | Statement figures over time | `symbol`, `statement`, `type`, `period1`, `period2` |
+| `fundamentalsTimeSeries` | Income statement, balance sheet and cash flow over time, as a table | `symbol`, `statement`, `type`, `fields`, `maxPeriods`, `period1`, `period2` |
 
 `symbols` takes one symbol or a list of up to 50. The tool definitions are in
 [`lib/tools.js`](lib/tools.js).
@@ -52,6 +52,16 @@ Results are kept small, because every byte lands in the assistant's context:
 - `quoteSummary` keeps the first 20 items of every list, such as insider transactions
   (`maxItems` up to 500), in Yahoo's order. A `note` names the lists that were cut and
   how long they were.
+- `fundamentalsTimeSeries` returns a table: the period end dates once (`periods`,
+  newest first, up to 8 by default, `maxPeriods` up to 40) and each line once, with one
+  value per period (`lines`). The currency is stated once; `units` names the lines that
+  are share counts, per-share figures or fractions. By default it shows the key lines of
+  the statement (revenue, gross profit, operating and net income, EPS, assets, debt, cash,
+  operating cash flow, capital expenditure, free cash flow and so on); `otherFields` names
+  every other line Yahoo has, and `fields` picks lines by name, or `"all"`. Leave
+  `statement` out and it is picked from `fields`. For the four companies measured, all
+  three annual statements came to 6 to 7 thousand characters, down from 19 to 29
+  thousand.
 - `trendingSymbols` returns each symbol with its name, price and percent change. This
   costs a second request to Yahoo; if that one fails, the symbols come back alone with
   a `note`.
@@ -64,8 +74,16 @@ Results also say when something is missing rather than leave it out quietly:
   that says to try `BRK-B`.
 - `recommendationsBySymbol` answers in the order asked, with an error row for each
   symbol Yahoo has nothing for.
-- `fundamentalsTimeSeries` adds a `note` when Yahoo has no figures for the symbol and
-  period, which is also how it answers an unknown symbol.
+- `fundamentalsTimeSeries` reads Yahoo's own answer rather than the library's rows,
+  which drop the currency and every value Yahoo reported as 0. So `null` means Yahoo
+  has no value for that period and `0` means it reported 0; nothing is filled in or
+  worked out. Default lines Yahoo has nothing for are listed in `noValues`; Yahoo
+  currently sends no total revenue or EPS in these series, and a `note` then points to
+  `quoteSummary`'s `earnings` module. A misspelled line name is an error that lists close
+  matches, before Yahoo is asked. An empty answer (an unknown symbol, a fund, a period
+  with no reports, or a trailing balance sheet, which Yahoo does not have) gets a `note`.
+  Trailing figures now work: the library rejects every trailing answer, so its result
+  check is skipped for this tool.
 - The six statement history modules of `quoteSummary` are mostly empty at Yahoo, which
   sends 0 for five income statement fields it no longer fills. Those zeros are removed,
   and a `note` gives the `fundamentalsTimeSeries` call that has the full statements.
@@ -74,7 +92,8 @@ Results also say when something is missing rather than leave it out quietly:
   library can't read end with what to do next. A web page from Yahoo is reported as
   one line, not passed on.
 
-The shaping is in [`lib/lean.js`](lib/lean.js), and the error text in
+The shaping is in [`lib/lean.js`](lib/lean.js) and, for statements,
+[`lib/fundamentals.js`](lib/fundamentals.js), and the error text in
 [`lib/errors.js`](lib/errors.js).
 
 ## Run locally
@@ -205,9 +224,9 @@ the latest Node 22 release on every build; moving to a new Node major is a delib
 change to the Dockerfile, `package.json` and CI together. Merge it once CI passes; with Vercel connected, that
 merge deploys. To upgrade by hand, run `npm install <package>@<version>` and the tests.
 
-The `quoteSummary` module and `fundamentalsTimeSeries` lists in `lib/tools.js` are
-copied from yahoo-finance2. If an upgrade changes them, a test fails until the lists
-are updated to match.
+The `quoteSummary` module and `fundamentalsTimeSeries` lists in `lib/tools.js`, and
+the statement line names in `lib/fundamentals.js`, are copied from yahoo-finance2. If
+an upgrade changes them, a test fails until the lists are updated to match.
 
 Most tests use a fake client. `test/real-client.test.js` runs the real yahoo-finance2
 over a fake network instead, because the error hints in `lib/errors.js` depend on the
