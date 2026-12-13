@@ -182,7 +182,10 @@ test("shapeOptions says so when the window holds no strikes", () => {
   assert.deepEqual(out.options[0].puts, []);
   assert.match(out.note, /No strikes within 5%/);
   // A side that was empty to begin with is not called out.
-  const none = shapeOptions({ quote: { regularMarketPrice: 100 }, options: [{ calls: [], puts: [] }] }, { strikeWindowPct: 5 });
+  const none = shapeOptions(
+    { quote: { regularMarketPrice: 100 }, expirationDates: [new Date("2026-12-18")], options: [{ calls: [], puts: [] }] },
+    { strikeWindowPct: 5 },
+  );
   assert.equal(none.note, undefined);
 });
 
