@@ -567,6 +567,7 @@ function pointerIndex(event) {
 let drag; // { id, from } while a mouse or pen button is down
 const fingers = new Map(); // touch pointer id → bar position
 let touched; // { id, from } while one finger is down
+let lastTap; // { at, x } of the last tap, to tell a double tap
 
 el.plot.addEventListener("pointerdown", (event) => {
   const index = pointerIndex(event);
@@ -578,9 +579,16 @@ el.plot.addEventListener("pointerdown", (event) => {
       touched = undefined;
       state.hover = undefined;
       setSelect(a, b);
+    } else if (lastTap && event.timeStamp - lastTap.at < 350 && Math.abs(event.clientX - lastTap.x) < 32) {
+      // A second tap in the same place puts the chart back as it was shown.
+      lastTap = undefined;
+      touched = undefined;
+      setSelect();
+      setHover(undefined);
     } else {
       // One finger: a tap reads a point, a drag measures from where it began.
       touched = { id: event.pointerId, from: index };
+      lastTap = { at: event.timeStamp, x: event.clientX };
       setSelect();
       setHover(index);
     }
@@ -602,6 +610,7 @@ el.plot.addEventListener("pointermove", (event) => {
       const [a, b] = fingers.values();
       setSelect(a, b);
     } else if (touched?.id === event.pointerId && index !== touched.from) {
+      lastTap = undefined; // a drag is not a tap
       state.hover = undefined;
       setSelect(touched.from, index);
     } else if (!state.select) setHover(index);
@@ -623,6 +632,11 @@ el.plot.addEventListener("pointerleave", (event) => {
   if (event.pointerType !== "touch" && !drag) setHover(undefined);
 });
 el.plot.addEventListener("blur", () => setHover(undefined));
+// With a mouse, a double click does what a double tap does.
+el.plot.addEventListener("dblclick", () => {
+  setSelect();
+  setHover(undefined);
+});
 el.plot.addEventListener("keydown", (event) => {
   const n = state.series?.n;
   if (!n) return;

@@ -132,7 +132,7 @@ puts a price chart in the conversation:
   joins.
 - **Measure a stretch** by dragging across the chart: it shows the change and the
   percentage between the two points. On a touch screen, drag with one finger (a tap reads a single
-  point), or put down two. With the
+  point, and a double tap clears it), or put down two. With the
   keyboard, move with the arrow keys, press Space at one end and move to the other.
 - **Today's figures** under the chart: open, high, low, volume, the 52-week high and
   low, P/E and dividend yield, with a dash where Yahoo has none. They come from one
