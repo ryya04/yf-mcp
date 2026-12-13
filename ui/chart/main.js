@@ -44,8 +44,8 @@ const state = {
   marketCap: undefined, // { symbol, value }: sent with the first result only
   facts: undefined, // { symbol, values }: today's figures, sent the same way
   closed: false, // the host is taking the page down
-  morph: undefined, // { py, start } while the line moves to a new range's shape
-  rest: undefined, // the heights of the line as last drawn at rest
+  morph: undefined, // { py, scale, start } while the line moves to a new range's shape
+  rest: undefined, // { py, scale }: the line and its scale as last drawn at rest
   failed: false, // nothing could be shown: the figures' row gives up its place
   hover: undefined,
   select: undefined, // a measured stretch: { a, b } bar positions
@@ -279,10 +279,10 @@ function renderPlot() {
     interval: payload?.interval,
     timeZone: payload?.timezone,
     showBaseline: payload?.range === "1d",
-    morph: state.morph && { py: state.morph.py, k: eased },
+    morph: state.morph && { py: state.morph.py, scale: state.morph.scale, k: eased },
   });
   // The next range starts from this line, where it has come to rest.
-  if (!state.morph) state.rest = state.geometry?.py;
+  if (!state.morph) state.rest = state.geometry?.py && { py: state.geometry.py, scale: state.geometry.scale };
   if (state.morph) {
     if (eased >= 1) state.morph = undefined;
     schedulePlot();
@@ -446,7 +446,7 @@ const MORPH_MS = 320;
 const stillness = window.matchMedia?.("(prefers-reduced-motion: reduce)");
 
 function setPayload(payload) {
-  state.morph = state.rest?.length && !stillness?.matches ? { py: state.rest, start: performance.now() } : undefined;
+  state.morph = state.rest && !stillness?.matches ? { ...state.rest, start: performance.now() } : undefined;
   state.failed = false;
   state.payload = payload;
   state.series = toSeries(payload);

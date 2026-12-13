@@ -33,7 +33,8 @@ The tokens are in [`tokens.css`](tokens.css); every widget starts from them.
    in one row above the plot, which scrolls sideways before it wraps.
 6. **Motion.** 150 ms fades for loading, and one movement: on a change of range the
    line moves from its old shape into its new one in about a third of a second, quick
-   at first and easing to rest. Nothing bounces or draws itself in, and nothing moves
+   at first and easing to rest, and the scale glides with it: each guide slides from
+   where its price was to where it is, the old ones fading as the new ones appear. Nothing bounces or draws itself in, and nothing moves
    under `prefers-reduced-motion`.
 7. **States.** Loading keeps the last chart, dimmed. An error is one calm sentence and a
    Retry button, and leaves the last chart in place when there is one. No data, or a

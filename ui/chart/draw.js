@@ -77,19 +77,31 @@ export function draw(canvas, view) {
   ctx.fillStyle = colors.ink3;
   ctx.textAlign = "left";
   const baseY = baseLabel === undefined ? undefined : half(y(series.baseline));
-  ticks.forEach((t, k) => {
-    const py = half(y(t));
+  // On the way from another range, the scale glides too: a guide sits
+  // between where its price was on the old scale and where it is on the
+  // new one. The old scale's guides fade out as this one's fade in.
+  const was = view.morph?.scale;
+  const glide = was ? view.morph.k : 1;
+  const yOn = (v, low, high) => top + ((high - v) / (high - low)) * (priceBottom - top);
+  const guideY = (v) => (was ? yOn(v, was.lo, was.hi) + (y(v) - yOn(v, was.lo, was.hi)) * glide : y(v));
+  const guide = (value, label, alpha) => {
+    const py = half(guideY(value));
+    if (alpha <= 0.02 || py < top - 1 || py > priceBottom + 1) return;
+    ctx.globalAlpha = alpha;
     ctx.beginPath();
     ctx.moveTo(left, py);
     ctx.lineTo(left + plotW, py);
     ctx.stroke();
     // A label gives way to the previous close's when the two would touch.
-    if (baseY !== undefined && Math.abs(py - baseY) <= 16) return;
-    // Inside the plot it sits just above its guide (below, at the very top),
-    // and is painted after the line.
-    if (compact) inside(labels[k], py - 8 < top ? py + 9 : py - 8, colors.ink3);
-    else ctx.fillText(labels[k], left + plotW + 8, py);
-  });
+    if (baseY === undefined || Math.abs(py - baseY) > 16) {
+      // Inside the plot it sits just above its guide (below, at the very top).
+      if (compact) inside(label, py - 8 < top ? py + 9 : py - 8, colors.ink3);
+      else ctx.fillText(label, left + plotW + 8, py);
+    }
+    ctx.globalAlpha = 1;
+  };
+  if (was && glide < 1) was.ticks.forEach((t, k) => guide(t, was.labels[k], 1 - glide));
+  ticks.forEach((t, k) => guide(t, labels[k], glide));
 
   // Volume, in its own band under the prices.
   if (volumeH) {
@@ -257,7 +269,7 @@ export function draw(canvas, view) {
     dot(ctx, x(hover), py[hover], 4, hover >= r0 && hover <= r1 ? tone : colors.ink3, colors.bg);
   }
 
-  return { left, width: plotW, n, top, bottom, priceBottom, x, y, py: settled };
+  return { left, width: plotW, n, top, bottom, priceBottom, x, y, py: settled, scale: { lo, hi, ticks, labels } };
 }
 
 // The line is drawn as a smooth curve through every price. These are the
