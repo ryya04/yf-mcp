@@ -311,7 +311,7 @@ test("the server reports its version", async () => {
 
 test("screener maps screen to scrIds", async () => {
   const { calls } = await call("screener", { screen: "most_actives", count: 10 });
-  assert.deepEqual(calls[0].args, [{ count: 10, scrIds: "most_actives" }]);
+  assert.deepEqual(calls[0].args, [{ count: 10, scrIds: "most_actives" }, undefined, { validateResult: false }]);
   const bad = await call("screener", { screen: "best_stocks" });
   assert.equal(bad.result.isError, true);
 });

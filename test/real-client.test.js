@@ -186,3 +186,35 @@ test("real client: trendingSymbols keeps names when one row is of an unknown kin
     ],
   });
 });
+
+test("real client: screener keeps its rows when one is of an unknown kind", async () => {
+  const body = {
+    finance: {
+      result: [
+        {
+          id: "x",
+          title: "Day Gainers",
+          description: "d",
+          canonicalName: "DAY_GAINERS",
+          start: 0,
+          count: 2,
+          total: 2,
+          quotes: [quoteRow("AAPL", { regularMarketTime: 1765486800 }), { symbol: "ODD", quoteType: "SOMETHING_NEW", exchange: "NMS", regularMarketPrice: 3 }],
+        },
+      ],
+      error: null,
+    },
+  };
+  const { isError, text } = await callTool("screener", { screen: "day_gainers" }, [[/finance\/screener/, () => json(body)]]);
+  assert.equal(isError, false, text);
+  const out = JSON.parse(text);
+  assert.equal(out.title, "Day Gainers");
+  assert.deepEqual(
+    out.quotes.map((q) => [q.symbol, q.regularMarketPrice]),
+    [
+      ["AAPL", 5],
+      ["ODD", 3],
+    ],
+  );
+  assert.equal(out.quotes[0].regularMarketTime, "2025-12-11T21:00:00Z");
+});
