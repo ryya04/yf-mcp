@@ -98,4 +98,18 @@ bridge.oninitialized = async () => {
 const csp =
   "<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; media-src data:; connect-src 'none'\">";
 await bridge.connect(new PostMessageTransport(frame.contentWindow, frame.contentWindow));
+
+// refuse=1 refuses the widget's first tool call, as a busy host might.
+// Set after connecting, which installs the handler that forwards calls.
+let refusals = Number(option("refuse", "0"));
+if (refusals) {
+  bridge.oncalltool = async (params) => {
+    if (refusals-- > 0) {
+      log(`refused tools/call ${params.name}`);
+      throw new Error("busy");
+    }
+    return client.callTool(params);
+  };
+}
+
 frame.srcdoc = page.text.replace("<head>", `<head>${csp}`);

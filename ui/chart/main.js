@@ -438,7 +438,7 @@ function fail(message, range) {
 
 // Asks the server for another range, through the host. The answer comes back
 // to the widget only.
-async function load(range, { symbol, quiet } = {}) {
+async function load(range, { symbol, quiet, again = true } = {}) {
   const target = symbol ?? state.payload?.symbol ?? state.args?.symbol;
   if (!target || !canCallTools()) return;
   const id = ++state.request;
@@ -454,6 +454,13 @@ async function load(range, { symbol, quiet } = {}) {
     ok = accept(result, range);
   } catch (error) {
     if (id !== state.request) return;
+    if (again) {
+      // One refusal is often the host being busy: ask once more before
+      // saying so.
+      await new Promise((done) => setTimeout(done, 1500));
+      if (id === state.request) return load(range, { symbol, quiet, again: false });
+      return;
+    }
     state.loading = undefined;
     fail(text.failed, range);
   }
