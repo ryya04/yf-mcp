@@ -44,7 +44,7 @@ Results are kept small, because every byte lands in the assistant's context:
 - `quote` and `screener` return key fields (price, change, volume, market cap,
   52-week range, P/E, dividend yield). Pass `fields` to `quote` for others.
 - `chart` and `historical` return prices as a table of `columns` and `rows`, the
-  most recent 250 rows by default (`maxRows` up to 2,000). When rows are cut, a `note`
+  most recent 300 rows by default (`maxRows` up to 2,000). When rows are cut, a `note`
   says so.
 - `search`, `options`, `insights` and `quoteSummary` drop Yahoo's page furniture, such
   as HTML snippets, image links, upsells and cache hints, and `insights` keeps five
@@ -72,6 +72,19 @@ Results also say when something is missing rather than leave it out quietly:
 - `quoteSummary` adds a `note` naming any module asked for that Yahoo left out, and
   one when Yahoo has only a placeholder for the symbol.
 - `screener` adds a `note` when a screen has no rows.
+- A quote in a hundredth of a currency (London's pence, Johannesburg's cents, Tel
+  Aviv's agorot) carries a `note` saying so, since Yahoo gives its market cap in the
+  full unit.
+- Yahoo sends 0 for the day's open, high and low and the 52-week low of Treasury
+  yield indices and some others. With a price above zero those are removed, with a
+  `note`.
+- `quote` rejects an unknown name in `fields` and lists close matches.
+- `search` leaves out the private companies Yahoo lists without a symbol, and names
+  them when nothing else matched.
+- `options` adds a `note` for a symbol with no options and for a date that is not an
+  expiry, naming the nearest ones.
+- Weekly and monthly price tables drop the extra row Yahoo appends for "now", which
+  repeats the last period.
 - `insights` adds a `note` when Yahoo has nothing on a symbol.
 - Errors for an unknown symbol, a rate limit, a rejected session or an answer the
   library can't read end with what to do next. A web page from Yahoo is reported as
