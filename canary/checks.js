@@ -67,7 +67,9 @@ export function checkLean(t, label, text, now) {
     } else if (Array.isArray(value)) {
       value.forEach((v, i) => walk(v, `${path}[${i}]`, key, true));
     } else if (typeof value === "object") {
-      if (!Object.keys(value).length) issues.add(`empty object at ${path}`);
+      // A statement table with no periods keeps its empty `lines`, so the
+      // shape is the same whether or not Yahoo has figures.
+      if (!Object.keys(value).length && path !== "$.lines") issues.add(`empty object at ${path}`);
       for (const [k, v] of Object.entries(value)) {
         if (k === "maxAge") issues.add(`cache hint maxAge at ${path}`);
         walk(v, `${path}.${k}`, k, false);
@@ -278,11 +280,15 @@ export function buildChecks({ now = Date.now(), client, createHandler } = {}) {
         for (const [statement, type] of pairs) {
           const label = `fundamentalsTimeSeries ${statement}/${type} from the note`;
           const res = await call("fundamentalsTimeSeries", { symbol: "AAPL", statement, type, period1 });
-          if (!t.ok(!res.isError && Array.isArray(res.json), `${label} failed: ${show(res.text)}`)) continue;
-          t.ok(res.json.length >= 2, `${label}: ${res.json.length} rows`);
-          const dates = res.json.map((r) => Date.parse(r.date));
-          t.ok(dates.every((d, i) => !Number.isNaN(d) && (i === 0 || d > dates[i - 1])), `${label}: dates missing or out of order`);
-          t.ok(res.json.some((r) => isNum(r.grossProfit) && r.grossProfit > 0), `${label}: no real grossProfit, so the note sends agents to empty statements`);
+          const periods = res.json?.periods;
+          if (!t.ok(!res.isError && Array.isArray(periods) && res.json.lines && typeof res.json.lines === "object", `${label} failed: ${show(res.text)}`)) continue;
+          t.ok(periods.length >= 2, `${label}: ${periods.length} periods`);
+          const dates = periods.map((d) => Date.parse(d));
+          t.ok(dates.every((d, i) => !Number.isNaN(d) && (i === 0 || d < dates[i - 1])), `${label}: period dates missing or not newest first`);
+          const gross = res.json.lines.grossProfit;
+          t.ok(Array.isArray(gross) && gross.length === periods.length, `${label}: grossProfit does not have one value per period`);
+          t.ok(Array.isArray(gross) && gross.some((v) => isNum(v) && v > 0), `${label}: no real grossProfit, so the note sends agents to empty statements`);
+          t.ok(typeof res.json.currency === "string", `${label}: no currency`);
         }
       },
     },
@@ -453,7 +459,7 @@ export function buildChecks({ now = Date.now(), client, createHandler } = {}) {
     },
     {
       id: "fundamentalsTimeSeries.unknown",
-      promise: "fundamentalsTimeSeries for an unknown symbol returns no rows and a note",
+      promise: "fundamentalsTimeSeries for an unknown symbol returns no periods and a note",
       async run({ call, t }) {
         const { isError, json, text } = await call("fundamentalsTimeSeries", { symbol: UNKNOWN, statement: "financials", type: "annual", period1: daysAgo(now, 3 * 365) });
         if (isError) {
@@ -461,7 +467,7 @@ export function buildChecks({ now = Date.now(), client, createHandler } = {}) {
           t.observe(`Yahoo now answers an unknown symbol in fundamentalsTimeSeries with an error: ${show(text)}`);
           return;
         }
-        t.ok(Array.isArray(json?.rows) && json.rows.length === 0, `expected rows: [], got ${show(json)}`);
+        t.ok(Array.isArray(json?.periods) && json.periods.length === 0, `expected periods: [], got ${show(json)}`);
         t.ok(/no statement figures/.test(json?.note ?? ""), `no note: ${show(json)}`);
       },
     },
