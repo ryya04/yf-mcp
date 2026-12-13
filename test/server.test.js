@@ -59,6 +59,7 @@ test("lists the expected tools, all read-only", async () => {
       "recommendationsBySymbol",
       "insights",
       "fundamentalsTimeSeries",
+      "priceStats",
     ],
   );
   assert.deepEqual(tools.map((t) => t.name), getToolNames());
