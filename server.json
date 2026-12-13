@@ -1,0 +1,24 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.ryya04/yf-mcp",
+  "title": "Yahoo Finance",
+  "description": "Read-only Yahoo Finance data: quotes, price history, fundamentals, options, screeners, news.",
+  "repository": {
+    "url": "https://github.com/ryya04/yf-mcp",
+    "source": "github"
+  },
+  "websiteUrl": "https://github.com/ryya04/yf-mcp#readme",
+  "version": "0.3.0",
+  "packages": [
+    {
+      "registryType": "npm",
+      "registryBaseUrl": "https://registry.npmjs.org",
+      "identifier": "yf-mcp",
+      "version": "0.3.0",
+      "runtimeHint": "npx",
+      "transport": {
+        "type": "stdio"
+      }
+    }
+  ]
+}
