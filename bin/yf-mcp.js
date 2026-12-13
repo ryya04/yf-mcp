@@ -14,7 +14,11 @@ if (args.includes("--help") || args.includes("-h")) {
 Environment for --http:
   MCP_SECRET  required, a long random string (openssl rand -hex 32)
   PORT        default 3000
-  HOST        default 127.0.0.1 (this machine only); 0.0.0.0 listens on all interfaces`);
+  HOST        default 127.0.0.1 (this machine only); 0.0.0.0 listens on all interfaces
+
+Environment for both:
+  YF_MCP_DEADLINE_MS   longest one tool call may take, default 20000
+  YF_MCP_CONCURRENCY   most requests to Yahoo at once, default 4`);
   process.exit(0);
 }
 
