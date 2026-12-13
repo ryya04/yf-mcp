@@ -70,8 +70,8 @@ Results also say when something is missing rather than leave it out quietly:
   sends 0 for five income statement fields it no longer fills. Those zeros are removed,
   and a `note` gives the `fundamentalsTimeSeries` call that has the full statements.
 - `insights` adds a `note` when Yahoo has nothing on a symbol.
-- Errors for an unknown symbol, a rate limit, a rejected session or an answer the
-  library can't read end with what to do next. A web page from Yahoo is reported as
+- Errors for an unknown symbol, a rate limit, a rejected session, a timeout, a network
+  failure or an answer the library can't read end with what to do next. A web page from Yahoo is reported as
   one line, not passed on.
 
 The shaping is in [`lib/lean.js`](lib/lean.js), and the error text in
@@ -165,6 +165,41 @@ the secret is in the URL.
 
 In Claude, add a custom connector with the full URL of your hosted server. Other MCP clients that
 support Streamable HTTP work the same way.
+
+## When Yahoo misbehaves
+
+Yahoo's endpoints are unofficial and sometimes slow, failing or strict. The server
+copes on its own, the same way in every setup:
+
+- **Sessions renew themselves.** Yahoo's data needs a cookie and a matching "crumb".
+  When Yahoo rejects them, the call starts a new session and runs once more, so a
+  stale session no longer needs a restart.
+- **Requests time out and are retried.** Each request to Yahoo gets 10 seconds. A
+  network error, a timeout or an HTTP 500, 502, 503 or 504 is tried up to three times
+  in all, with a wait of up to a second between tries.
+- **Rate limits are not hammered.** An HTTP 429 comes back at once, without retries,
+  since Yahoo's limit lasts minutes and each retry counts against it. If Yahoo says how
+  long to wait (`Retry-After`), the server waits up to 5 seconds, or else passes the
+  wait on in the error.
+- **Every call has a deadline**, 20 seconds by default, retries included. Past it, the
+  call stops and the error says so.
+- **At most 4 requests are in flight at once**, so an assistant that fires many calls
+  together queues here rather than tripping Yahoo's rate limit.
+- **Nothing is cached** except the session: every call asks Yahoo, so data is as fresh
+  as Yahoo serves it. The session lives in memory, for the life of the process (on
+  Vercel, of each warm instance).
+- **Logs stay clean.** The server writes logs to stderr only (stdout carries the
+  protocol under stdio), never logs the crumb, and contacts no host but Yahoo.
+
+When retries run out or the deadline passes, the error says what was tried and what to
+do next. Two environment variables tune this, for every way of running the server:
+
+| Variable | Default | What it sets |
+| --- | --- | --- |
+| `YF_MCP_DEADLINE_MS` | `20000` | The longest one call may take, 1,000 to 300,000 ms. Keep it below your host's time limit for a request. |
+| `YF_MCP_CONCURRENCY` | `4` | Requests to Yahoo in flight at once, 1 to 32. |
+
+The code is in [`lib/resilience.js`](lib/resilience.js) and [`lib/client.js`](lib/client.js).
 
 ## Troubleshooting
 
