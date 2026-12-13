@@ -24,6 +24,24 @@ export function blend(old, at, to, k) {
   return from + (to - from) * k;
 }
 
+// Where a moment falls among bar times `t` (ascending, `n` of them), as a
+// position that may lie between two bars, or beyond either end at the bars'
+// average spacing: a date from before a chart began sits off to its left.
+export function positionOf(t, n, time) {
+  if (n < 2) return 0;
+  const pace = (t[n - 1] - t[0]) / (n - 1) || 1;
+  if (time <= t[0]) return (time - t[0]) / pace;
+  if (time >= t[n - 1]) return n - 1 + (time - t[n - 1]) / pace;
+  let lo = 0;
+  let hi = n - 1;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (t[mid] <= time) lo = mid;
+    else hi = mid;
+  }
+  return lo + (time - t[lo]) / (t[hi] - t[lo] || 1);
+}
+
 export function draw(canvas, view) {
   const { width, height, dpr, series, colors, format } = view;
   canvas.width = Math.max(1, Math.round(width * dpr));
@@ -198,7 +216,23 @@ export function draw(canvas, view) {
   ctx.fillStyle = colors.ink3;
   ctx.textBaseline = "middle";
   const marks = timeTicks(series.t, { timeZone: view.timeZone, interval: view.interval, maxTicks: Math.max(2, Math.floor(plotW / 84)) });
+  // On the way from another range the dates glide as the scale does: a date
+  // sits between where its moment was across the old plot and where it is
+  // across this one, so a longer range's dates come in from the side while
+  // the old ones close up and fade.
+  const then = view.morph?.axis;
+  const turn = then ? view.morph.k : 1;
+  const xNow = (time) => barX(positionOf(series.t, n, time), n, left, plotW);
+  const xThen = (time) => barX(positionOf(then.t, then.n, time), then.n, then.left, then.width);
+  const labelY = bottom + AXIS_H / 2 + 1;
+  ctx.textAlign = "left";
+  if (then && turn < 1) {
+    ctx.globalAlpha = 1 - turn;
+    for (const old of then.labels) ctx.fillText(old.text, old.lx + (xNow(old.time) - xThen(old.time)) * turn, labelY);
+  }
+  const drawn = [];
   let lastRight = -Infinity;
+  ctx.globalAlpha = turn;
   for (const mark of marks) {
     const text = format.tick(series.t[mark.index], mark.level);
     const w = ctx.measureText(text).width;
@@ -206,10 +240,12 @@ export function draw(canvas, view) {
     const edge = compact ? SIDE : 0;
     const lx = Math.max(left + edge, Math.min(x(mark.index) - step / 2, width - edge - w));
     if (lx < lastRight + 10) continue;
-    ctx.textAlign = "left";
-    ctx.fillText(text, lx, bottom + AXIS_H / 2 + 1);
+    const time = series.t[mark.index];
+    ctx.fillText(text, then && turn < 1 ? lx + (xThen(time) - xNow(time)) * (1 - turn) : lx, labelY);
+    drawn.push({ time, text, lx });
     lastRight = lx + w;
   }
+  ctx.globalAlpha = 1;
 
   // Dividends and splits: small marks on the axis. A ring is a dividend, a
   // filled dot a split; the tooltip says which.
@@ -269,7 +305,7 @@ export function draw(canvas, view) {
     dot(ctx, x(hover), py[hover], 4, hover >= r0 && hover <= r1 ? tone : colors.ink3, colors.bg);
   }
 
-  return { left, width: plotW, n, top, bottom, priceBottom, x, y, py: settled, scale: { lo, hi, ticks, labels } };
+  return { left, width: plotW, n, top, bottom, priceBottom, x, y, py: settled, scale: { lo, hi, ticks, labels }, axis: { t: series.t, n, left, width: plotW, labels: drawn } };
 }
 
 // The line is drawn as a smooth curve through every price. These are the

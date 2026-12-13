@@ -279,10 +279,10 @@ function renderPlot() {
     interval: payload?.interval,
     timeZone: payload?.timezone,
     showBaseline: payload?.range === "1d",
-    morph: state.morph && { py: state.morph.py, scale: state.morph.scale, k: eased },
+    morph: state.morph && { ...state.morph, k: eased },
   });
   // The next range starts from this line, where it has come to rest.
-  if (!state.morph) state.rest = state.geometry?.py && { py: state.geometry.py, scale: state.geometry.scale };
+  if (!state.morph) state.rest = state.geometry?.py && { py: state.geometry.py, scale: state.geometry.scale, axis: state.geometry.axis };
   if (state.morph) {
     if (eased >= 1) state.morph = undefined;
     schedulePlot();

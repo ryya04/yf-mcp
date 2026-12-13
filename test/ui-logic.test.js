@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { META_KEY, changeAt, changeBetween, errorLine, readResult, toSeries } from "../ui/chart/data.js";
-import { blend, tangents, withAlpha } from "../ui/chart/draw.js";
+import { blend, positionOf, tangents, withAlpha } from "../ui/chart/draw.js";
 import { language, makeFormat, priceDecimals, redMeansUp, strings } from "../ui/chart/format.js";
 import { barX, indexAt, niceTicks, priceDomain } from "../ui/chart/scale.js";
 import { timeTicks, zonedParts } from "../ui/chart/time.js";
@@ -343,4 +343,15 @@ test("chart ui: a change of range moves each point from the old line's height at
   // With no line before it, a point is where it belongs from the start.
   assert.equal(blend(undefined, 0.5, 80, 0), 80);
   assert.equal(blend([], 0.5, 80, 0.3), 80);
+});
+
+test("chart ui: a moment has a place among the bars, between them or beyond either end", () => {
+  const t = [100, 200, 400, 500];
+  assert.equal(positionOf(t, 4, 100), 0);
+  assert.equal(positionOf(t, 4, 300), 1.5, "halfway through a gap");
+  assert.equal(positionOf(t, 4, 500), 3);
+  // Beyond the ends, at the bars' average spacing (400 / 3 apart).
+  assert.equal(positionOf(t, 4, 100 - 400 / 3), -1);
+  assert.equal(positionOf(t, 4, 500 + 800 / 3), 5);
+  assert.equal(positionOf([7], 1, 3), 0);
 });
