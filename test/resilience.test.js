@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { createMcpHandler } from "../lib/server.js";
 import { createClient } from "../lib/client.js";
 import {
   DEFAULTS,
@@ -343,4 +344,29 @@ test("client: withDeadline gives several calls one deadline between them", async
   await quote();
   await quote();
   assert.equal(clock.elapsed(), 47_000);
+});
+
+test("server: a tool that makes two calls gets one deadline for both", async () => {
+  const clock = fakeClock();
+  // trendingSymbols asks for the list (9 seconds here), then for quotes,
+  // which never answer in time. With a deadline of its own the second call
+  // would run to 29 seconds.
+  const slow = (ms, body) => () => new Promise((resolve) => clock.setTimeout(() => resolve(body()), ms));
+  const yahoo = fakeYahoo({
+    routes: [
+      [/finance\/trending/, slow(9_000, () => Response.json({ finance: { result: [{ count: 1, quotes: [{ symbol: "AAPL" }], jobTimestamp: 1, startInterval: 1 }], error: null } }))],
+      [/v7\/finance\/quote/, slow(60_000, () => quotes([quoteRow("AAPL")]))],
+    ],
+  });
+  const client = createClient({ fetch: yahoo.fetch, clock, write: () => {}, env: {} });
+  const res = await createMcpHandler({ client })(
+    new Request("https://x.test/mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "trendingSymbols", arguments: {} } }),
+    }),
+  );
+  await res.json();
+  // 9 seconds, then one 10 second try; no retry starts with a second left.
+  assert.equal(clock.elapsed(), 19_000);
 });
