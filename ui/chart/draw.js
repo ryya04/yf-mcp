@@ -5,6 +5,7 @@ import { timeTicks } from "./time.js";
 
 const AXIS_H = 24; // room for the time labels
 const LABEL_PX = 11;
+const SIDE = 16; // on a phone, what is written inside the plot keeps the page's margin
 export const COMPACT_BELOW = 480; // narrower than this, the scale moves inside the plot
 const half = (v) => Math.round(v) + 0.5; // a 1px line on the pixel grid
 
@@ -44,16 +45,14 @@ export function draw(canvas, view) {
   // A label inside the plot: on the surface's colour, so the line passing
   // under it does not cut through the figures.
   const left = 0;
+  // A label inside the plot, at the left: the latest price, at the right,
+  // stays clear. It is drawn under the line, and on nothing: the page has no
+  // surface of its own, and the host's may not be the colour it names.
   const inside = (label, py, color) => {
     ctx.save();
-    // At the left: the latest price, at the right, stays clear.
     ctx.textAlign = "left";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = colors.bg;
-    ctx.strokeText(label, left + 2, py);
     ctx.fillStyle = color;
-    ctx.fillText(label, left + 2, py);
+    ctx.fillText(label, left + SIDE, py);
     ctx.restore();
   };
   const later = [];
@@ -78,7 +77,7 @@ export function draw(canvas, view) {
     if (baseY !== undefined && Math.abs(py - baseY) <= 16) return;
     // Inside the plot it sits just above its guide (below, at the very top),
     // and is painted after the line.
-    if (compact) later.push(() => inside(labels[k], py - 8 < top ? py + 9 : py - 8, colors.ink3));
+    if (compact) inside(labels[k], py - 8 < top ? py + 9 : py - 8, colors.ink3);
     else ctx.fillText(labels[k], left + plotW + 8, py);
   });
 
@@ -112,13 +111,7 @@ export function draw(canvas, view) {
     // scale's own labels.
     const w = Math.ceil(ctx.measureText(baseLabel).width) + 8;
     const tab = () => {
-      const at = compact ? width - w : left + plotW + 4;
-      if (compact) {
-        ctx.fillStyle = colors.bg;
-        ctx.beginPath();
-        ctx.roundRect(at, py - 9, w, 18, 4);
-        ctx.fill();
-      }
+      const at = compact ? width - w - SIDE : left + plotW + 4;
       ctx.fillStyle = colors.wash;
       ctx.beginPath();
       ctx.roundRect(at, py - 9, w, 18, 4);
@@ -185,11 +178,12 @@ export function draw(canvas, view) {
     const text = format.tick(series.t[mark.index], mark.level);
     const w = ctx.measureText(text).width;
     // A label starts at its bar; near the right edge it is pulled back in.
-    const lx = Math.min(x(mark.index) - step / 2, left + plotW - w);
+    const edge = compact ? SIDE : 0;
+    const lx = Math.max(left + edge, Math.min(x(mark.index) - step / 2, width - edge - w));
     if (lx < lastRight + 10) continue;
     ctx.textAlign = "left";
-    ctx.fillText(text, Math.max(left, lx), bottom + AXIS_H / 2 + 1);
-    lastRight = Math.max(left, lx) + w;
+    ctx.fillText(text, lx, bottom + AXIS_H / 2 + 1);
+    lastRight = lx + w;
   }
 
   // Dividends and splits: small marks on the axis. A ring is a dividend, a

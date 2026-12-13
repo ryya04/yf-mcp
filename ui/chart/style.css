@@ -348,6 +348,15 @@ footer {
     gap: var(--yf-2);
     padding: var(--yf-1) 0;
   }
+  /* The plot runs edge to edge; what is read keeps a margin. */
+  header,
+  #notice,
+  footer {
+    padding-inline: var(--yf-4);
+  }
+  #stats {
+    margin-inline: var(--yf-4);
+  }
   #plot {
     height: 220px;
     border-radius: 0;
@@ -356,7 +365,7 @@ footer {
     order: 1;
     gap: 0;
     margin: 0;
-    padding: 0;
+    padding: 0 var(--yf-2);
     overflow: visible;
   }
   #ranges .btn {
@@ -372,6 +381,7 @@ footer {
   #stats {
     order: 2;
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 0;
     gap: var(--yf-2) var(--yf-6);
     padding-top: var(--yf-3);
     min-height: calc(var(--yf-text-md) * 5.6 + var(--yf-2) * 3 + var(--yf-3) + 1px);

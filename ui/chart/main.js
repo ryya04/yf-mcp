@@ -1,7 +1,7 @@
 // The price chart widget shown by the showChart tool.
 import { PROTOCOL_VERSION, createBridge } from "./bridge.js";
 import { changeAt, changeBetween, readResult, toSeries } from "./data.js";
-import { draw } from "./draw.js";
+import { COMPACT_BELOW, draw } from "./draw.js";
 import { language, makeFormat, redMeansUp, strings, STAT_KEYS } from "./format.js";
 import { indexAt } from "./scale.js";
 
@@ -196,21 +196,7 @@ function renderHeader() {
     if (payload.currency) facts.push(payload.currency);
   }
   el.facts.textContent = facts.join(" · ");
-  if (series?.n) {
-    const change = changeAt(series);
-    el.price.textContent = format.price(change.price);
-    el.change.textContent = changeText(change);
-    el.change.dataset.dir = String(change.dir);
-    el.span.textContent = spanText();
-    // Trading after the close, against that close.
-    const after = series.r1 < series.n - 1 ? changeBetween(series, series.r1, series.n - 1) : undefined;
-    el.extended.textContent = after?.abs === undefined ? "" : `${text.afterHours} ${format.price(after.price)} (${format.percent(after.pct)})`;
-  } else {
-    el.price.textContent = "";
-    el.change.textContent = "";
-    el.span.textContent = "";
-    el.extended.textContent = "";
-  }
+  renderQuote();
   for (const button of el.ranges.children) {
     const range = button.dataset.range;
     button.setAttribute("aria-pressed", String(range === activeRange()));
@@ -226,6 +212,36 @@ function renderHeader() {
 
   const name = String(payload?.name ?? symbol).replace(/[.。]+$/, "");
   el.plot.setAttribute("aria-label", payload ? `${text.chartOf(name)} ${text.keys}` : text.loading);
+}
+
+// On a phone the page is narrow, and a readout floating over the plot would
+// cover the line under the finger.
+const compact = () => el.plot.clientWidth > 0 && el.plot.clientWidth < COMPACT_BELOW;
+
+// The price line of the heading. On a phone it is also the readout: while a
+// point is touched it shows that point, and while a stretch is measured, the
+// change across it.
+function renderQuote() {
+  const series = state.series;
+  if (!series?.n) {
+    el.price.textContent = "";
+    el.change.textContent = "";
+    el.span.textContent = "";
+    el.extended.textContent = "";
+    return;
+  }
+  const measured = compact() ? selection() : undefined;
+  const at = compact() && !measured && Number.isInteger(state.hover) ? state.hover : undefined;
+  const change = measured ?? changeAt(series, at);
+  el.price.textContent = format.price(measured ? series.c[measured.to] : change.price);
+  el.change.textContent = changeText(change);
+  el.change.dataset.dir = String(change.dir);
+  if (measured) el.span.textContent = format.between(series.t[measured.from], series.t[measured.to]);
+  else if (at !== undefined) el.span.textContent = describe(at).when;
+  else el.span.textContent = spanText();
+  // Trading after the close, against that close.
+  const after = !measured && at === undefined && series.r1 < series.n - 1 ? changeBetween(series, series.r1, series.n - 1) : undefined;
+  el.extended.textContent = after?.abs === undefined ? "" : `${text.afterHours} ${format.price(after.price)} (${format.percent(after.pct)})`;
 }
 
 // The measured stretch as the drawing code wants it.
@@ -346,7 +362,8 @@ function renderTip() {
   const s = state.series;
   const g = state.geometry;
   const measured = selection();
-  if (!s?.n || !g?.n || (!measured && !Number.isInteger(state.hover))) {
+  renderQuote();
+  if (!s?.n || !g?.n || (!measured && !Number.isInteger(state.hover)) || compact()) {
     el.tip.hidden = true;
     return;
   }
@@ -549,6 +566,7 @@ function pointerIndex(event) {
 // The measurement stays until the next press.
 let drag; // { id, from } while a mouse or pen button is down
 const fingers = new Map(); // touch pointer id → bar position
+let touched; // { id, from } while one finger is down
 
 el.plot.addEventListener("pointerdown", (event) => {
   const index = pointerIndex(event);
@@ -557,9 +575,12 @@ el.plot.addEventListener("pointerdown", (event) => {
     fingers.set(event.pointerId, index);
     if (fingers.size === 2) {
       const [a, b] = fingers.values();
+      touched = undefined;
       state.hover = undefined;
       setSelect(a, b);
     } else {
+      // One finger: a tap reads a point, a drag measures from where it began.
+      touched = { id: event.pointerId, from: index };
       setSelect();
       setHover(index);
     }
@@ -580,6 +601,9 @@ el.plot.addEventListener("pointermove", (event) => {
     if (fingers.size === 2) {
       const [a, b] = fingers.values();
       setSelect(a, b);
+    } else if (touched?.id === event.pointerId && index !== touched.from) {
+      state.hover = undefined;
+      setSelect(touched.from, index);
     } else if (!state.select) setHover(index);
     return;
   }
@@ -590,6 +614,7 @@ el.plot.addEventListener("pointermove", (event) => {
 });
 const release = (event) => {
   fingers.delete(event.pointerId);
+  if (touched?.id === event.pointerId) touched = undefined;
   if (drag?.id === event.pointerId) drag = undefined;
 };
 el.plot.addEventListener("pointerup", release);

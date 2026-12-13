@@ -51,6 +51,11 @@ Under 480px wide the same page rearranges itself; there is no second widget.
   so the latest price at the right stays clear.
 - The ranges sit under the plot as one row of equal pills, 36px tall, in reach of a thumb.
 - The figures are a short list in two columns, label left and value right.
+- The heading is the readout. A tap shows that point's price, change and date there; a
+  drag with one finger measures a stretch and shows its change and dates. No box floats
+  over the line under the finger.
+- Nothing is painted in the surface's colour: the page is transparent, and a host's
+  background is not always the colour it names.
 
 ## Contrast
 
