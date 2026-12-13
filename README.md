@@ -79,6 +79,30 @@ The shaping is in [`lib/lean.js`](lib/lean.js), and the error text in
 
 ## Checked promises
 
+**Output size.** Each tool's result for a typical call, in characters of JSON,
+next to what Yahoo sent for it. The answers were recorded from Yahoo on
+2026-12-13 and are replayed through the real library and server by
+[`test/budget.test.js`](test/budget.test.js), which fails when a result grows past
+its ceiling. Raising a ceiling is a deliberate change to this table.
+
+<!-- budget:start -->
+| Call | What is asked | Yahoo sends | Server returns | Ceiling |
+| --- | --- | ---: | ---: | ---: |
+| `quote` | 5 symbols, default fields | 11,601 | 2,995 | 3,300 |
+| `search` | "Toyota", defaults | 5,753 | 2,217 | 2,500 |
+| `quoteSummary` | AAPL, default modules | 2,248 | 2,020 | 2,300 |
+| `quoteSummary-broad` | AAPL, 5 modules incl. insiderTransactions | 34,778 | 9,979 | 11,000 |
+| `chart` | AAPL, 6 months daily | 14,934 | 9,234 | 10,200 |
+| `historical` | AAPL, 1 year weekly | 7,132 | 3,426 | 3,800 |
+| `options` | AAPL, nearest expiry, every strike | 30,599 | 22,154 | 24,400 |
+| `options-narrow` | AAPL, calls within 10% | 30,599 | 7,331 | 8,100 |
+| `trendingSymbols` | US, 5 symbols (2 requests) | 12,083 | 804 | 900 |
+| `screener` | day_gainers, 5 rows | 16,092 | 3,085 | 3,400 |
+| `recommendationsBySymbol` | AAPL | 252 | 216 | 300 |
+| `insights` | AAPL, defaults | 46,163 | 4,941 | 5,500 |
+| `fundamentalsTimeSeries` | AAPL income statement, 2 years quarterly | 32,898 | 5,053 | 5,600 |
+<!-- budget:end -->
+
 **Live canary.** The tests never touch Yahoo, so on their own they can't notice
 when Yahoo changes what it sends. [`canary/run.js`](canary/run.js) runs every tool
 through the real server against real Yahoo and checks that this README's promises
