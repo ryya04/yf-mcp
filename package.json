@@ -21,7 +21,7 @@
     "ui:preview": "node scripts/preview-ui.js"
   },
   "devDependencies": {
-    "@modelcontextprotocol/ext-apps": "1.7.5",
+    "@modelcontextprotocol/ext-apps": "2.0.4",
     "esbuild": "0.28.2"
   }
 }
