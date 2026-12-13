@@ -57,6 +57,6 @@ if (args.includes("--http")) {
   console.info = console.error;
   const { StdioServerTransport } = await import("@modelcontextprotocol/sdk/server/stdio.js");
   const { createServer } = await import("../lib/server.js");
-  const server = createServer({ client: createClient() });
+  const server = createServer({ client: createClient(), uiOnlyWhenSupported: true });
   await server.connect(new StdioServerTransport());
 }

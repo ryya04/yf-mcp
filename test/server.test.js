@@ -55,6 +55,7 @@ test("lists the expected tools, all read-only", async () => {
       "search",
       "quoteSummary",
       "chart",
+      "showChart",
       "historical",
       "options",
       "trendingSymbols",
@@ -418,7 +419,7 @@ test("the server reports its version", async () => {
     capabilities: {},
     clientInfo: { name: "t", version: "0" },
   });
-  assert.equal(init.serverInfo.version, "0.3.0");
+  assert.equal(init.serverInfo.version, "0.4.0");
 });
 
 test("screener maps screen to scrIds", async () => {

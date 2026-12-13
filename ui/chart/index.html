@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Price chart</title>
+<style>/*CSS*/</style>
+</head>
+<body>
+<main id="app">
+  <header>
+    <div class="title"><span id="symbol"></span><span id="name"></span></div>
+    <div class="tools">
+      <div class="seg" id="modes" role="group" hidden>
+        <button class="btn" type="button" data-mode="line" aria-pressed="true"></button>
+        <button class="btn" type="button" data-mode="candles" aria-pressed="false"></button>
+      </div>
+      <button class="btn icon" type="button" id="expand" hidden>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path id="expand-icon" d="M9.5 2.5h4v4M6.5 13.5h-4v-4M13.5 2.5 9 7M2.5 13.5 7 9"/></svg>
+      </button>
+    </div>
+    <div class="quote">
+      <span id="price"></span><span id="currency"></span><span id="change"></span><span id="span"></span>
+    </div>
+  </header>
+  <nav id="ranges" role="group" hidden></nav>
+  <div id="plot" tabindex="0" role="group">
+    <canvas aria-hidden="true"></canvas>
+    <div id="tip" hidden><div class="when"></div><dl></dl></div>
+    <div id="message" hidden><span></span><button class="btn" type="button" hidden></button></div>
+  </div>
+  <div id="notice" role="status" hidden><span></span><button class="btn" type="button"></button></div>
+  <footer id="foot"></footer>
+  <div id="live" class="sr" aria-live="polite"></div>
+  <span class="probe" id="probe"></span>
+</main>
+<script>/*JS*/</script>
+</body>
+</html>

@@ -23,6 +23,7 @@ export const RECORDINGS = [
     { symbol: "AAPL", modules: ["assetProfile", "financialData", "defaultKeyStatistics", "insiderTransactions", "recommendationTrend"] },
   ],
   ["chart", "chart", { symbol: "AAPL", period1: "2026-06-12", period2: "2026-12-12" }],
+  ["showChart", "showChart", { symbol: "AAPL", range: "6mo" }],
   ["historical", "historical", { symbol: "AAPL", period1: "2025-12-12", period2: "2026-12-12", interval: "1wk" }],
   ["options", "options", { symbol: "AAPL" }],
   ["trendingSymbols", "trendingSymbols", {}],

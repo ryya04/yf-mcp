@@ -22,6 +22,7 @@ const CALLS = [
   ["quoteSummary", "quoteSummary", undefined, "AAPL, default modules"],
   ["quoteSummary-broad", "quoteSummary-broad", undefined, "AAPL, 5 modules incl. insiderTransactions"],
   ["chart", "chart", undefined, "AAPL, 6 months daily"],
+  ["showChart", "showChart", undefined, "AAPL, 6 months (summary; the rows go to the widget)"],
   ["historical", "historical", undefined, "AAPL, 1 year weekly"],
   ["options", "options", undefined, "AAPL, nearest expiry, every strike"],
   ["options-narrow", "options", { symbol: "AAPL", type: "calls", strikeWindowPct: 10 }, "AAPL, calls within 10%"],

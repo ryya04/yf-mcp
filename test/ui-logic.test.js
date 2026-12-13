@@ -1,0 +1,259 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { META_KEY, changeAt, errorLine, readResult, toSeries } from "../ui/chart/data.js";
+import { withAlpha } from "../ui/chart/draw.js";
+import { makeFormat, priceDecimals, redMeansUp, strings } from "../ui/chart/format.js";
+import { barX, indexAt, niceTicks, priceDomain } from "../ui/chart/scale.js";
+import { timeTicks, zonedParts } from "../ui/chart/time.js";
+import { RANGE_NAMES } from "../lib/show-chart.js";
+
+// The chart widget's logic, which needs no browser. Its look is checked by
+// eye with `npm run ui:preview`.
+
+const sec = (iso) => Date.parse(iso) / 1000;
+
+test("chart ui: price ticks are round numbers inside the range", () => {
+  assert.deepEqual(niceTicks(266, 368, 4).ticks, [275, 300, 325, 350]);
+  assert.deepEqual(niceTicks(3343, 3393, 4).ticks, [3350, 3360, 3370, 3380, 3390]);
+  assert.deepEqual(niceTicks(0.7801, 0.7899, 4), { ticks: [0.782, 0.784, 0.786, 0.788], step: 0.002, decimals: 3 });
+  assert.equal(niceTicks(46000, 51500, 4).decimals, 0);
+  assert.equal(niceTicks(1.02, 1.09, 3).decimals, 2);
+  assert.deepEqual(niceTicks(10, 22, 4), { ticks: [10, 12.5, 15, 17.5, 20], step: 2.5, decimals: 1 });
+  for (const [min, max, count] of [[0.00012, 0.00019, 4], [1, 1000000, 5], [99.5, 100.5, 3], [-5, 5, 4]]) {
+    const { ticks } = niceTicks(min, max, count);
+    assert.ok(ticks.length >= 2 && ticks.length <= count + 2, `${min}..${max}: ${ticks.length} ticks`);
+    assert.ok(ticks.every((t) => t >= min && t <= max), `${min}..${max}: ${ticks}`);
+  }
+  assert.deepEqual(niceTicks(5, 5).ticks, []);
+  assert.deepEqual(niceTicks(NaN, 5).ticks, []);
+});
+
+test("chart ui: the price range leaves room, and covers highs and lows only for candles", () => {
+  const data = { n: 3, c: [10, 12, 11], h: [15, 13, 12], l: [9, 5, 10] };
+  const [lo, hi] = priceDomain(data, "line");
+  assert.ok(lo < 10 && lo > 9.5 && hi > 12 && hi < 12.5);
+  const [clo, chi] = priceDomain(data, "candles");
+  assert.ok(clo < 5 && chi > 15);
+  const [blo] = priceDomain(data, "line", [8]);
+  assert.ok(blo < 8, "the previous close stays in view");
+  const [flat0, flat1] = priceDomain({ n: 2, c: [50, 50], h: [50, 50], l: [50, 50] }, "line");
+  assert.ok(flat0 < 50 && flat1 > 50, "a flat series still has a range");
+  assert.deepEqual(priceDomain({ n: 0, c: [], h: [], l: [] }, "line"), [0, 1]);
+});
+
+test("chart ui: bars share the width evenly and the pointer finds its bar", () => {
+  assert.equal(barX(0, 4, 0, 400), 50);
+  assert.equal(barX(3, 4, 0, 400), 350);
+  assert.equal(barX(0, 1, 10, 400), 210);
+  assert.equal(indexAt(0, 4, 0, 400), 0);
+  assert.equal(indexAt(199, 4, 0, 400), 1);
+  assert.equal(indexAt(399, 4, 0, 400), 3);
+  assert.equal(indexAt(-50, 4, 0, 400), 0);
+  assert.equal(indexAt(5000, 4, 0, 400), 3);
+  assert.equal(indexAt(10, 0, 0, 400), -1);
+});
+
+test("chart ui: times are read in the exchange's zone, and a bad zone falls back to UTC", () => {
+  assert.deepEqual(zonedParts("Asia/Tokyo")(sec("2026-12-10T15:30:00Z")), { y: 2026, m: 12, d: 11, h: 0, min: 30 });
+  assert.deepEqual(zonedParts("America/New_York")(sec("2026-07-01T13:30:00Z")), { y: 2026, m: 7, d: 1, h: 9, min: 30 });
+  assert.deepEqual(zonedParts("Not/AZone")(sec("2026-12-10T15:30:00Z")), { y: 2026, m: 12, d: 10, h: 15, min: 30 });
+});
+
+const daily = (from, days) => Array.from({ length: days }, (_, i) => sec(from) + i * 86400);
+
+test("chart ui: six months of daily bars are labelled by month", () => {
+  const times = daily("2026-06-15T13:30:00Z", 180);
+  const ticks = timeTicks(times, { timeZone: "America/New_York", interval: "1d", maxTicks: 7 });
+  assert.deepEqual(ticks.map((t) => [t.parts.m, t.parts.d, t.level]), [7, 8, 9, 10, 11, 12].map((m) => [m, 1, "month"]));
+});
+
+test("chart ui: when months do not fit they are thinned to whole quarters, and January names the year", () => {
+  const times = daily("2025-11-20T14:30:00Z", 400);
+  const ticks = timeTicks(times, { timeZone: "America/New_York", interval: "1d", maxTicks: 5 });
+  assert.deepEqual(ticks.map((t) => `${t.parts.y}-${t.parts.m} ${t.level}`), ["2026-1 year", "2026-4 month", "2026-7 month", "2026-10 month"]);
+});
+
+test("chart ui: a day of 5-minute bars is labelled on the hour, skipping a lunch break's half hour", () => {
+  // Tokyo: 09:00-11:30 and 12:30-15:30 local.
+  const times = [];
+  for (let t = sec("2026-12-11T00:00:00Z"); t < sec("2026-12-11T02:30:00Z"); t += 300) times.push(t);
+  for (let t = sec("2026-12-11T03:30:00Z"); t <= sec("2026-12-11T06:30:00Z"); t += 300) times.push(t);
+  const ticks = timeTicks(times, { timeZone: "Asia/Tokyo", interval: "5m", maxTicks: 8 });
+  assert.deepEqual(ticks.map((t) => `${t.parts.h}:${String(t.parts.min).padStart(2, "0")}`), ["10:00", "11:00", "13:00", "14:00", "15:00"]);
+  assert.ok(ticks.every((t) => t.level === "hour"));
+  const few = timeTicks(times, { timeZone: "Asia/Tokyo", interval: "5m", maxTicks: 3 });
+  assert.ok(few.length >= 2 && few.length <= 3, `${few.length} labels for room for 3`);
+});
+
+test("chart ui: five days of intraday bars are labelled by day, a long history by round years", () => {
+  const times = [];
+  for (const day of ["07", "08", "09", "10", "11"]) for (let i = 0; i < 26; i++) times.push(sec(`2026-12-${day}T14:30:00Z`) + i * 900);
+  const days = timeTicks(times, { timeZone: "America/New_York", interval: "15m", maxTicks: 6 });
+  assert.deepEqual(days.map((t) => [t.parts.d, t.level]), [[8, "day"], [9, "day"], [10, "day"], [11, "day"]]);
+  const months = Array.from({ length: 504 }, (_, i) => Date.UTC(1985, i, 1, 5) / 1000);
+  const years = timeTicks(months, { timeZone: "America/New_York", interval: "1mo", maxTicks: 6 });
+  assert.deepEqual(years.map((t) => t.parts.y), [1990, 2000, 2010, 2020]);
+  assert.ok(years.every((t) => t.level === "year"));
+});
+
+test("chart ui: one bar, or none, has no labels and does not throw", () => {
+  assert.deepEqual(timeTicks([], { timeZone: "UTC", interval: "1d" }), []);
+  assert.deepEqual(timeTicks([sec("2026-12-11T00:00:00Z")], { timeZone: "UTC", interval: "1d" }), []);
+});
+
+const PAYLOAD = {
+  v: 1,
+  symbol: "AAPL",
+  range: "6mo",
+  interval: "1d",
+  baseline: 100,
+  rows: [
+    [1000, 99, 112, 98, 110, 500],
+    [2000, null, null, null, null, null],
+    [3000, 111, 111, 104, 105, 0],
+    [4000, null, 90, 130, 120, 700],
+  ],
+  dividends: [{ t: 3500, amount: 0.27 }, { t: 10, amount: 0.1 }],
+  splits: [{ t: 4000, ratio: "4:1" }],
+};
+
+test("chart ui: reads the rows from _meta, from the text, or learns it has to ask", () => {
+  const summary = { symbol: "AAPL", range: "1y", last: 1 };
+  const withMeta = { content: [{ type: "text", text: JSON.stringify(summary) }], _meta: { [META_KEY]: PAYLOAD } };
+  assert.equal(readResult(withMeta).payload, PAYLOAD);
+  assert.deepEqual(readResult({ content: [{ type: "text", text: JSON.stringify(PAYLOAD) }] }).payload, PAYLOAD);
+  assert.deepEqual(readResult({ content: [{ type: "text", text: JSON.stringify(summary) }] }), { kind: "summary", summary });
+  for (const bad of [undefined, {}, { content: [] }, { content: [{ type: "text", text: "not json" }] }, { content: [{ type: "text", text: "[1]" }] }, { _meta: { [META_KEY]: { v: 2, rows: [] } } }]) {
+    assert.equal(readResult(bad).kind, "error", JSON.stringify(bad));
+  }
+});
+
+test("chart ui: a tool error is shown without its label or its advice to the assistant", () => {
+  const error = { isError: true, content: [{ type: "text", text: "Error: No data found, symbol may be delisted. Check the symbol with search." }] };
+  assert.deepEqual(readResult(error), { kind: "error", message: "No data found, symbol may be delisted." });
+  assert.equal(errorLine("Yahoo is rate limiting. If the symbol may be wrong, check it with search."), "Yahoo is rate limiting.");
+  assert.equal(errorLine(undefined), "The request failed.");
+  assert.equal(errorLine("x".repeat(900)).length, 300);
+});
+
+test("chart ui: rows become columns, without the bars that have no close", () => {
+  const s = toSeries(PAYLOAD);
+  assert.equal(s.n, 3);
+  assert.deepEqual(s.t, [1000, 3000, 4000]);
+  assert.deepEqual(s.c, [110, 105, 120]);
+  assert.deepEqual(s.o, [99, 111, 120], "a missing open is the close");
+  assert.deepEqual(s.h, [112, 111, 120], "a high below the close is the close");
+  assert.deepEqual(s.l, [98, 104, 120], "a low above the close is the close");
+  assert.deepEqual(s.v, [500, 0, 700]);
+  assert.equal(s.hasVolume, true);
+  assert.equal(s.hasRange, true);
+  // Each event sits on the last bar that starts at or before it.
+  assert.deepEqual([...s.events.keys()].sort(), [0, 1, 2]);
+  assert.equal(s.events.get(1)[0].kind, "dividend");
+  assert.equal(s.events.get(2)[0].ratio, "4:1");
+  assert.deepEqual(changeAt(s), { price: 120, abs: 20, pct: 0.2, dir: 1 });
+  assert.equal(changeAt(s, 1).dir, 1);
+});
+
+test("chart ui: odd payloads do not throw", () => {
+  const empty = toSeries({ v: 1, rows: [] });
+  assert.equal(empty.n, 0);
+  assert.equal(empty.hasVolume, false);
+  assert.equal(changeAt(empty).dir, 0);
+  const junk = toSeries({ v: 1, rows: [null, "x", [1], [1, 2, 3, 4, "5"], [5, 1, 1, 1, 1]], dividends: "no", splits: [null, {}] });
+  assert.equal(junk.n, 1);
+  assert.equal(junk.hasRange, false, "close-only data has no candles");
+  assert.equal(junk.baseline, 1);
+  assert.equal(changeAt(toSeries({ v: 1, baseline: 0, rows: [[1, 1, 1, 1, 1, 1]] })).pct, undefined);
+});
+
+test("chart ui: numbers and dates follow the locale and the exchange's zone", () => {
+  const en = makeFormat({ locale: "en-US", timeZone: "America/New_York", interval: "1d", priceHint: 2 });
+  assert.equal(en.price(338.654), "338.65");
+  assert.equal(en.price(47948.15), "47,948.15");
+  assert.equal(en.price(0.78491), "0.7849");
+  assert.equal(en.price(undefined), "–");
+  assert.equal(en.change(47.52, 338.65), "+47.52");
+  assert.equal(en.change(-2.78, 338.65), "-2.78");
+  assert.equal(en.percent(0.16321), "+16.32%");
+  assert.equal(en.percent(0), "0.00%");
+  assert.equal(en.volume(35330000), "35.33M");
+  assert.equal(en.bar(sec("2026-10-08T13:30:00Z")), "Thu, Oct 8, 2026");
+  assert.equal(en.tick(sec("2026-10-01T13:30:00Z"), "month"), "Oct");
+  assert.equal(en.tick(sec("2026-01-02T14:30:00Z"), "year"), "2026");
+  const de = makeFormat({ locale: "de-DE", timeZone: "Europe/Berlin", interval: "5m", priceHint: 2 });
+  assert.equal(de.price(1234.5), "1.234,50");
+  assert.match(de.bar(sec("2026-12-11T09:05:00Z")), /10:05/);
+  const ja = makeFormat({ locale: "ja-JP", timeZone: "Asia/Tokyo", interval: "1mo", priceHint: 2 });
+  assert.equal(ja.bar(sec("2026-11-30T15:00:00Z")), "2026年12月");
+  // Nothing a host sends may throw.
+  const odd = makeFormat({ locale: "xx-not-a-locale-", timeZone: "Mars/Olympus", interval: undefined, priceHint: 99 });
+  assert.equal(odd.price(1.5), "1.50");
+  assert.ok(odd.asOf(sec("2026-12-11T21:00:00Z")).length > 5);
+});
+
+test("chart ui: price decimals follow Yahoo's hint, with more for prices under 1", () => {
+  assert.equal(priceDecimals(2, 338.65), 2);
+  assert.equal(priceDecimals(4, 1.0843), 4);
+  assert.equal(priceDecimals(2, 0.0000123), 4);
+  assert.equal(priceDecimals(undefined, 10), 2);
+  assert.equal(priceDecimals(-1, 10), 2);
+});
+
+test("chart ui: red means up for Japanese, Chinese and Korean readers only", () => {
+  for (const locale of ["ja", "ja-JP", "zh-CN", "zh-Hant-TW", "ko-KR"]) assert.equal(redMeansUp(locale), true, locale);
+  for (const locale of ["en-US", "de-DE", "jam", "kok", undefined, ""]) assert.equal(redMeansUp(locale), false, String(locale));
+});
+
+test("chart ui: both languages have every label, and a label for every range", () => {
+  const en = strings("en-GB");
+  const ja = strings("ja-JP");
+  assert.notEqual(en, ja);
+  assert.equal(strings(undefined), en);
+  assert.equal(strings("fr-FR"), en);
+  assert.deepEqual(Object.keys(ja).sort(), Object.keys(en).sort());
+  for (const table of [en, ja]) {
+    assert.deepEqual(Object.keys(table.ranges), RANGE_NAMES);
+    assert.deepEqual(Object.keys(table.spans), RANGE_NAMES);
+    for (const [key, value] of Object.entries(table)) if (typeof value === "string") assert.ok(value.length, key);
+  }
+});
+
+test("chart ui: a computed colour can be drawn at another opacity", () => {
+  assert.equal(withAlpha("rgb(26, 26, 24)", 0.1), "rgba(26, 26, 24, 0.1)");
+  assert.equal(withAlpha("rgba(0, 0, 0, 0.8)", 0), "rgba(0, 0, 0, 0)");
+  assert.equal(withAlpha("rgb(243 242 238)", 0.5), "rgba(243, 242, 238, 0.5)");
+  assert.equal(withAlpha("color(srgb 1 0 0)", 0.5), "color(srgb 1 0 0)");
+  assert.equal(withAlpha("color(srgb 1 0 0)", 0), "rgba(0,0,0,0)");
+});
+
+// ---- Design tokens -----------------------------------------------------------
+
+const luminance = (hex) => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+const contrast = (a, b) => {
+  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
+  return (hi + 0.05) / (lo + 0.05);
+};
+
+test("design tokens: text and data colours are readable on both fallback surfaces", () => {
+  const css = readFileSync(new URL("../ui/tokens.css", import.meta.url), "utf8");
+  const pair = (token) => {
+    const match = new RegExp(`${token}:[^;]*light-dark\\((#[0-9a-f]{6}),\\s*(#[0-9a-f]{6})\\)`, "i").exec(css);
+    assert.ok(match, `${token} has no light-dark() hex pair`);
+    return [match[1], match[2]];
+  };
+  const [bgLight, bgDark] = pair("--yf-bg");
+  const design = readFileSync(new URL("../ui/DESIGN.md", import.meta.url), "utf8");
+  for (const token of ["--yf-ink", "--yf-ink-2", "--yf-ink-3", "--yf-green", "--yf-red"]) {
+    const [light, dark] = pair(token);
+    const ratios = [contrast(light, bgLight), contrast(dark, bgDark)];
+    for (const ratio of ratios) assert.ok(ratio >= 4.5, `${token}: ${ratio.toFixed(2)} is under 4.5`);
+    // The table in DESIGN.md states these.
+    const row = `| \`${token}\` | ${ratios[0].toFixed(1)} | ${ratios[1].toFixed(1)} |`;
+    assert.ok(design.includes(row), `ui/DESIGN.md should have the row: ${row}`);
+  }
+});
