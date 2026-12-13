@@ -361,6 +361,8 @@ export function buildChecks({ now = Date.now(), client, createHandler } = {}) {
         t.ok(now / 1000 - payload.rows.at(-1)[0] < 7 * 86400, "last row is not from the most recent week");
         t.ok(payload.timezone === "America/New_York" && isNum(payload.baseline), `payload meta wrong: ${show({ ...payload, rows: undefined })}`);
         t.ok(isNum(payload.marketCap) && payload.marketCap > 1e11, `marketCap is ${show(payload.marketCap)}`);
+        const facts = payload.facts ?? {};
+        t.ok(isNum(facts.open) && isNum(facts.low52) && facts.high52 > facts.low52 && isNum(facts.pe), `today's figures are ${show(facts)}`);
         // One trading day, however long ago the last one was: its regular
         // hours, with the pre-market before and the after-hours behind.
         const day = await call("showChartData", { symbol: "AAPL", range: "1d" });

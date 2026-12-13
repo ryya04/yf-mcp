@@ -2,7 +2,7 @@
 import { PROTOCOL_VERSION, createBridge } from "./bridge.js";
 import { changeAt, changeBetween, readResult, toSeries } from "./data.js";
 import { draw } from "./draw.js";
-import { language, makeFormat, redMeansUp, strings } from "./format.js";
+import { language, makeFormat, redMeansUp, strings, STAT_KEYS } from "./format.js";
 import { indexAt } from "./scale.js";
 
 // The tool the widget loads another range with: one the assistant never sees.
@@ -28,6 +28,7 @@ const el = {
   tip: $("tip"),
   message: $("message"),
   notice: $("notice"),
+  stats: $("stats"),
   foot: $("foot"),
   live: $("live"),
   probe: $("probe"),
@@ -41,6 +42,8 @@ const state = {
   payload: undefined,
   series: undefined,
   marketCap: undefined, // { symbol, value }: sent with the first result only
+  facts: undefined, // { symbol, values }: today's figures, sent the same way
+  failed: false, // nothing could be shown: the figures' row gives up its place
   hover: undefined,
   select: undefined, // a measured stretch: { a, b } bar positions
   anchor: undefined, // where a keyboard measurement starts
@@ -258,9 +261,28 @@ function schedulePlot() {
   if (!frame) frame = requestAnimationFrame(renderPlot);
 }
 
+// Today's figures and the year's range. They do not follow the range on
+// show. The row keeps its place while the first figures are on their way,
+// and goes when a chart turns out to have none.
+function renderStats() {
+  const facts = state.payload && state.facts?.symbol === state.payload.symbol ? state.facts.values : undefined;
+  el.stats.hidden = state.failed || (Boolean(state.payload) && !facts);
+  el.stats.replaceChildren();
+  for (const key of facts ? STAT_KEYS : []) {
+    const cell = document.createElement("div");
+    const dt = document.createElement("dt");
+    dt.textContent = text.stats[key];
+    const dd = document.createElement("dd");
+    dd.textContent = format.stat(key, facts[key]);
+    cell.append(dt, dd);
+    el.stats.append(cell);
+  }
+}
+
 function renderAll() {
   renderChrome();
   renderHeader();
+  renderStats();
   schedulePlot();
 }
 
@@ -385,9 +407,11 @@ function buildFormat() {
 }
 
 function setPayload(payload) {
+  state.failed = false;
   state.payload = payload;
   state.series = toSeries(payload);
   if (Number.isFinite(payload.marketCap)) state.marketCap = { symbol: payload.symbol, value: payload.marketCap };
+  if (payload.facts && typeof payload.facts === "object") state.facts = { symbol: payload.symbol, values: payload.facts };
   state.hover = undefined;
   state.select = undefined;
   state.anchor = undefined;
@@ -420,6 +444,7 @@ function accept(result, range) {
   }
   // An old copy of this page cannot be mended by asking again.
   if (read.kind === "stale") {
+    state.failed = true;
     showNotice();
     showMessage(text.stale);
     renderAll();
@@ -430,6 +455,7 @@ function accept(result, range) {
 }
 
 function fail(message, range) {
+  state.failed = !state.series?.n;
   const retry = canCallTools() && (range || state.args?.symbol) ? () => load(range ?? activeRange()) : undefined;
   if (state.series?.n) showNotice(message, retry);
   else showMessage(message, retry);
@@ -443,12 +469,13 @@ async function load(range, { symbol, quiet, again = true } = {}) {
   if (!target || !canCallTools()) return;
   const id = ++state.request;
   state.loading = range;
+  state.failed = false;
   showNotice();
   if (!state.series?.n) showMessage(text.loading);
   renderAll();
   let ok = false;
   try {
-    const result = await bridge.request("tools/call", { name: TOOL, arguments: { symbol: target, range } });
+    const result = await bridge.request("tools/call", { name: TOOL, arguments: { symbol: target, range, ...(state.facts?.symbol !== target && { facts: true }) } });
     if (id !== state.request) return;
     state.loading = undefined;
     ok = accept(result, range);

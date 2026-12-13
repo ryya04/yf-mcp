@@ -133,6 +133,9 @@ puts a price chart in the conversation:
 - **Measure a stretch** by dragging across the chart: it shows the change and the
   percentage between the two points. On a touch screen, put down two fingers. With the
   keyboard, move with the arrow keys, press Space at one end and move to the other.
+- **Today's figures** under the chart: open, high, low, volume, the 52-week high and
+  low, P/E and dividend yield, with a dash where Yahoo has none. They come from one
+  quote request made with the chart, and never reach the assistant.
 - **One day** is the latest trading day, so it still has a chart at the weekend. Its
   change is measured from the official previous close to the official close. Pre-market
   and after-hours trading are drawn in grey on either side, and the after-hours price is

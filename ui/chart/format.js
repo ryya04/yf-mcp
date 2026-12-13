@@ -2,6 +2,9 @@
 // zone. Pure functions.
 import { isIntraday, safeTimeZone } from "./time.js";
 
+// The row under the chart, in reading order.
+export const STAT_KEYS = ["open", "high", "low", "volume", "high52", "low52", "pe", "yield"];
+
 const STRINGS = {
   en: {
     range: "Range",
@@ -31,6 +34,7 @@ const STRINGS = {
     afterHours: "After hours",
     preMarket: "Pre-market",
     marketCap: (value) => `${value} MC`,
+    stats: { open: "Open", high: "High", low: "Low", volume: "Volume", high52: "52-wk high", low52: "52-wk low", pe: "P/E ratio", yield: "Div yield" },
     ranges: { "1d": "1D", "5d": "5D", "1mo": "1M", "3mo": "3M", "6mo": "6M", ytd: "YTD", "1y": "1Y", "5y": "5Y", max: "Max" },
     spans: {
       "1d": "today",
@@ -71,6 +75,7 @@ const STRINGS = {
     afterHours: "時間外",
     preMarket: "プレマーケット",
     marketCap: (value) => `時価総額 ${value}`,
+    stats: { open: "始値", high: "高値", low: "安値", volume: "出来高", high52: "52週高値", low52: "52週安値", pe: "PER", yield: "配当利回り" },
     ranges: { "1d": "1日", "5d": "5日", "1mo": "1か月", "3mo": "3か月", "6mo": "6か月", ytd: "年初来", "1y": "1年", "5y": "5年", max: "最大" },
     spans: {
       "1d": "当日",
@@ -143,6 +148,14 @@ export function makeFormat({ locale, timeZone, interval, priceHint }) {
         ? number({ style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }).format(v)
         : "",
     volume: (v) => number({ notation: "compact", maximumSignificantDigits: 3 }).format(v),
+    // One figure of the row under the chart; a dash for one Yahoo lacks.
+    stat: (key, v) => {
+      if (!Number.isFinite(v)) return "–";
+      if (key === "volume") return number({ notation: "compact", maximumSignificantDigits: 3 }).format(v);
+      if (key === "pe") return fixed(v, 2);
+      if (key === "yield") return number({ style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
+      return fixed(v, priceDecimals(priceHint, v));
+    },
     // A market value, short: "$3.1T".
     cap: (v, currency) => {
       try {

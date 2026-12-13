@@ -286,6 +286,36 @@ header {
   white-space: nowrap;
 }
 
+/* Today's figures: label over value, four to a row. */
+#stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--yf-3) var(--yf-4);
+  margin: 0;
+  padding-top: var(--yf-3);
+  border-top: 1px solid var(--yf-hairline);
+  min-height: calc((var(--yf-text-sm) + var(--yf-text-md)) * 2.8 + var(--yf-3) * 2 + 1px);
+}
+#stats:empty {
+  border-color: transparent;
+}
+#stats dt {
+  font-size: var(--yf-text-sm);
+  line-height: 1.4;
+  color: var(--yf-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#stats dd {
+  margin: 0;
+  font-size: var(--yf-text-md);
+  line-height: 1.4;
+  min-height: calc(var(--yf-text-md) * 1.4);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 footer {
   font-size: var(--yf-text-sm);
   color: var(--yf-ink-3);
@@ -313,6 +343,10 @@ footer {
 @media (max-width: 420px) {
   #plot {
     height: 240px;
+  }
+  #stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    min-height: calc((var(--yf-text-sm) + var(--yf-text-md)) * 5.6 + var(--yf-3) * 4 + 1px);
   }
   #ranges {
     gap: 0;

@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { createMcpHandler, UI_EXTENSION, UI_MIME_TYPE } from "../lib/server.js";
 import CHART_HTML from "../lib/ui/chart-html.js";
 import { PAYLOAD_VERSION as PAGE_PAYLOAD_VERSION } from "../ui/chart/data.js";
-import { CHART_META_KEY, CHART_RESOURCE_URI, MAX_BARS, PAYLOAD_VERSION, RANGE_NAMES, fetchMarketCap, fetchShowChart, resolveRange, shapeShowChart } from "../lib/show-chart.js";
+import { CHART_META_KEY, CHART_RESOURCE_URI, MAX_BARS, PAYLOAD_VERSION, RANGE_NAMES, fetchFacts, fetchShowChart, resolveRange, shapeShowChart } from "../lib/show-chart.js";
 
 const NOW = new Date("2026-12-13T15:00:00Z");
 const sec = (iso) => Date.parse(iso) / 1000;
@@ -264,11 +264,20 @@ test("showChart: a market shut for longer than the usual look-back is asked for 
   assert.equal(calls.length, 1);
 });
 
-test("showChart: the market value is left out when Yahoo has none or the request fails", async () => {
-  assert.equal(await fetchMarketCap({ quote: async () => [{ marketCap: 3.1e12 }] }, "NVDA"), 3.1e12);
-  assert.equal(await fetchMarketCap({ quote: async () => [{}] }, "^GSPC"), undefined);
-  assert.equal(await fetchMarketCap({ quote: async () => [] }, "X"), undefined);
-  assert.equal(await fetchMarketCap({ quote: async () => { throw new Error("down"); } }, "X"), undefined);
+test("showChart: today's figures keep what Yahoo has, and a failed request gives none", async () => {
+  const asked = [];
+  const quote = { marketCap: 3.1e12, regularMarketOpen: 125.33, regularMarketDayHigh: 128.92, regularMarketDayLow: 123.88, regularMarketVolume: 271591579, fiftyTwoWeekHigh: 243.37, fiftyTwoWeekLow: 123.88, trailingPE: 13.6981735, trailingAnnualDividendYield: 0.0041411165 };
+  const facts = await fetchFacts({ quote: async (...args) => (asked.push(args), [quote]) }, "NVDA");
+  assert.deepEqual(facts, { marketCap: 3.1e12, open: 125.33, high: 128.92, low: 123.88, volume: 271591579, high52: 243.37, low52: 123.88, pe: 13.69817, yield: 0.004141116 });
+  // One request, for these fields only.
+  assert.equal(asked.length, 1);
+  assert.deepEqual(asked[0][0], ["NVDA"]);
+  assert.ok(asked[0][1].fields.includes("fiftyTwoWeekHigh"));
+  // An index has no market value, earnings or dividend; a currency trades no volume.
+  assert.deepEqual(await fetchFacts({ quote: async () => [{ regularMarketOpen: 7035.73, regularMarketVolume: 0, trailingPE: null, marketCap: "n/a" }] }, "^GSPC"), { open: 7035.73 });
+  assert.equal(await fetchFacts({ quote: async () => [{}] }, "X"), undefined);
+  assert.equal(await fetchFacts({ quote: async () => [] }, "X"), undefined);
+  assert.equal(await fetchFacts({ quote: async () => { throw new Error("down"); } }, "X"), undefined);
 });
 
 test("showChart: the whole history is measured from its first bar", () => {
@@ -318,7 +327,7 @@ function chartClient(result) {
         if (result instanceof Error) throw result;
         return result;
       },
-      quote: async () => [{ marketCap: 5e12 }],
+      quote: async () => (calls.quotes = (calls.quotes ?? 0) + 1, [{ marketCap: 5e12, regularMarketOpen: 119, fiftyTwoWeekHigh: 130 }]),
     },
   };
 }
@@ -356,6 +365,8 @@ test("showChart sends the assistant a summary and the widget its rows", async ()
   const payload = result._meta[CHART_META_KEY];
   assert.equal(payload.rows.length, 2);
   assert.equal(payload.marketCap, 5e12);
+  assert.deepEqual(payload.facts, { open: 119, high52: 130 });
+  assert.equal(summary.facts, undefined);
   assert.deepEqual(payload.summary, summary);
   // What Yahoo was asked.
   assert.equal(calls[0][0], "AAPL");
@@ -367,13 +378,21 @@ test("showChart sends the assistant a summary and the widget its rows", async ()
 });
 
 test("showChartData returns the rows as the result itself", async () => {
-  const { client } = chartClient(DAILY);
+  const { client, calls } = chartClient(DAILY);
   const result = await rpc(createMcpHandler({ client }), "tools/call", { name: "showChartData", arguments: { symbol: "AAPL", range: "1y" } });
   const payload = JSON.parse(result.content[0].text);
   assert.equal(payload.v, PAYLOAD_VERSION);
   assert.equal(payload.range, "1y");
   assert.equal(payload.rows.length, 2);
   assert.equal(result._meta, undefined);
+  // Another range asks Yahoo for no figures; a widget that has none asks.
+  assert.equal(payload.facts, undefined);
+  assert.equal(calls.quotes, undefined);
+  const again = await rpc(createMcpHandler({ client }), "tools/call", { name: "showChartData", arguments: { symbol: "AAPL", range: "1y", facts: true } });
+  const withFigures = JSON.parse(again.content[0].text);
+  assert.deepEqual(withFigures.facts, { open: 119, high52: 130 });
+  assert.equal(withFigures.marketCap, 5e12);
+  assert.equal(calls.quotes, 1);
 });
 
 test("showChart rejects a range or interval it does not have, before calling Yahoo", async () => {

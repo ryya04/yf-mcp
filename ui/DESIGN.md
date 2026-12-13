@@ -39,6 +39,9 @@ The tokens are in [`tokens.css`](tokens.css); every widget starts from them.
    does not grow as its parts arrive.
 8. **One axis.** A chart has one value scale. A second measure gets its own band (volume)
    or its own chart.
+9. **Figures beside a chart are plain.** A row of facts (open, the year's range, P/E) is a
+   small label over a value in the main ink, with no up or down colour and a dash for a
+   figure the source lacks. It describes today and does not follow the range on show.
 
 ## Contrast
 

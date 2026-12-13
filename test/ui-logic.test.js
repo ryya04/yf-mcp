@@ -231,6 +231,12 @@ test("chart ui: numbers and dates follow the locale and the exchange's zone", ()
   assert.equal(en.bar(sec("2026-10-08T13:30:00Z")), "Thu, Oct 8, 2026");
   assert.equal(en.tick(sec("2026-10-01T13:30:00Z"), "month"), "Oct");
   assert.equal(en.tick(sec("2026-01-02T14:30:00Z"), "year"), "2026");
+  // The row under the chart.
+  assert.equal(en.stat("open", 125.33), "125.33");
+  assert.equal(en.stat("volume", 271591579), "272M");
+  assert.equal(en.stat("pe", 13.6982), "13.70");
+  assert.equal(en.stat("yield", 0.00414), "0.41%");
+  assert.equal(en.stat("pe", undefined), "–");
   const de = makeFormat({ locale: "de-DE", timeZone: "Europe/Berlin", interval: "5m", priceHint: 2 });
   assert.equal(de.price(1234.5), "1.234,50");
   assert.match(de.bar(sec("2026-12-11T09:05:00Z")), /10:05/);
