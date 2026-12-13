@@ -43,6 +43,15 @@ The tokens are in [`tokens.css`](tokens.css); every widget starts from them.
    small label over a value in the main ink, with no up or down colour and a dash for a
    figure the source lacks. It describes today and does not follow the range on show.
 
+## On a phone
+
+Under 480px wide the same page rearranges itself; there is no second widget.
+
+- The plot runs the full width. Its scale moves inside it, at the left over each guide,
+  so the latest price at the right stays clear.
+- The ranges sit under the plot as one row of equal pills, 36px tall, in reach of a thumb.
+- The figures are a short list in two columns, label left and value right.
+
 ## Contrast
 
 Checked against the fallback surfaces, `#ffffff` and `#1f1e1d` (WCAG ratio):

@@ -5,6 +5,7 @@ import { timeTicks } from "./time.js";
 
 const AXIS_H = 24; // room for the time labels
 const LABEL_PX = 11;
+export const COMPACT_BELOW = 480; // narrower than this, the scale moves inside the plot
 const half = (v) => Math.round(v) + 0.5; // a 1px line on the pixel grid
 
 // view: { width, height, dpr, series, dir, hover, select, colors, font,
@@ -30,14 +31,32 @@ export function draw(canvas, view) {
   const [lo, hi] = priceDomain(series, extra);
   const top = 8;
   const bottom = height - AXIS_H;
-  const volumeH = series.hasVolume ? Math.max(28, Math.round((bottom - top) * 0.16)) : 0;
+  // On a narrow screen the plot runs the full width: the scale's labels sit
+  // inside it, over their guides, and there are fewer of them.
+  const compact = width < COMPACT_BELOW;
+  const volumeH = series.hasVolume ? Math.max(compact ? 22 : 28, Math.round((bottom - top) * (compact ? 0.12 : 0.16))) : 0;
   const priceBottom = bottom - (volumeH ? volumeH + 10 : 0);
-  const { ticks, decimals } = niceTicks(lo, hi, Math.max(2, Math.min(5, Math.floor((priceBottom - top) / 44))));
+  const { ticks, decimals } = niceTicks(lo, hi, Math.max(2, Math.min(compact ? 3 : 5, Math.floor((priceBottom - top) / 44))));
   const labels = ticks.map((t) => format.axisPrice(t, decimals));
   // The previous close is named in the gutter too, at the end of its line.
   const baseLabel = view.showBaseline && series.baseline >= lo && series.baseline <= hi ? format.price(series.baseline) : undefined;
-  const gutter = Math.ceil(Math.max(28, ...[...labels, baseLabel ?? ""].map((l) => ctx.measureText(l).width))) + (baseLabel ? 14 : 10);
+  const gutter = compact ? 6 : Math.ceil(Math.max(28, ...[...labels, baseLabel ?? ""].map((l) => ctx.measureText(l).width))) + (baseLabel ? 14 : 10);
+  // A label inside the plot: on the surface's colour, so the line passing
+  // under it does not cut through the figures.
   const left = 0;
+  const inside = (label, py, color) => {
+    ctx.save();
+    // At the left: the latest price, at the right, stays clear.
+    ctx.textAlign = "left";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = colors.bg;
+    ctx.strokeText(label, left + 2, py);
+    ctx.fillStyle = color;
+    ctx.fillText(label, left + 2, py);
+    ctx.restore();
+  };
+  const later = [];
   const plotW = Math.max(10, width - gutter - left);
   const y = (v) => top + ((hi - v) / (hi - lo)) * (priceBottom - top);
   const x = (i) => barX(i, n, left, plotW);
@@ -56,7 +75,11 @@ export function draw(canvas, view) {
     ctx.lineTo(left + plotW, py);
     ctx.stroke();
     // A label gives way to the previous close's when the two would touch.
-    if (baseY === undefined || Math.abs(py - baseY) > 16) ctx.fillText(labels[k], left + plotW + 8, py);
+    if (baseY !== undefined && Math.abs(py - baseY) <= 16) return;
+    // Inside the plot it sits just above its guide (below, at the very top),
+    // and is painted after the line.
+    if (compact) later.push(() => inside(labels[k], py - 8 < top ? py + 9 : py - 8, colors.ink3));
+    else ctx.fillText(labels[k], left + plotW + 8, py);
   });
 
   // Volume, in its own band under the prices.
@@ -88,13 +111,24 @@ export function draw(canvas, view) {
     // Its price, on a tab at the end of the line, a step stronger than the
     // scale's own labels.
     const w = Math.ceil(ctx.measureText(baseLabel).width) + 8;
-    ctx.fillStyle = colors.wash;
-    ctx.beginPath();
-    ctx.roundRect(left + plotW + 4, py - 9, w, 18, 4);
-    ctx.fill();
-    ctx.fillStyle = colors.ink2;
-    ctx.textAlign = "left";
-    ctx.fillText(baseLabel, left + plotW + 8, py);
+    const tab = () => {
+      const at = compact ? width - w : left + plotW + 4;
+      if (compact) {
+        ctx.fillStyle = colors.bg;
+        ctx.beginPath();
+        ctx.roundRect(at, py - 9, w, 18, 4);
+        ctx.fill();
+      }
+      ctx.fillStyle = colors.wash;
+      ctx.beginPath();
+      ctx.roundRect(at, py - 9, w, 18, 4);
+      ctx.fill();
+      ctx.fillStyle = colors.ink2;
+      ctx.textAlign = "left";
+      ctx.fillText(baseLabel, at + 4, py);
+    };
+    if (compact) later.push(tab);
+    else tab();
   }
 
   // The line takes the colour of the change it shows, with a wash of it
@@ -131,6 +165,8 @@ export function draw(canvas, view) {
     ctx.strokeStyle = stroke;
     ctx.stroke();
   }
+  // The scale's labels, over the line where they sit inside the plot.
+  for (const paint of later) paint();
   // The last price, marked.
   dot(ctx, x(n - 1), py[n - 1], 3, r1 === n - 1 ? tone : colors.ink3, colors.bg);
 
