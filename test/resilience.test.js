@@ -321,3 +321,26 @@ test("error text: a rate limit passes on how long Yahoo asked to wait", async ()
     "HTTPError: Too Many Requests. Yahoo is rate-limiting this server. Don't retry right away; tell the user and try again later.",
   );
 });
+
+test("client: withDeadline gives several calls one deadline between them", async () => {
+  const clock = fakeClock();
+  // Each quote takes 9 seconds: under the request timeout, but three of them
+  // do not fit in one 20 second deadline.
+  const yahoo = fakeYahoo({
+    routes: [[/v7\/finance\/quote/, () => new Promise((resolve) => clock.setTimeout(() => resolve(quotes([quoteRow("AAPL")])), 9_000))]],
+  });
+  const client = createClient({ fetch: yahoo.fetch, clock, write: () => {}, env: {} });
+  const quote = () => client.quote("AAPL", {}, { validateResult: false });
+  const error = await client.withDeadline(async () => {
+    await quote();
+    await quote();
+    await quote();
+  }).catch((e) => e);
+  assert.ok(error instanceof TimeoutError);
+  assert.equal(clock.elapsed(), 20_000);
+  // Outside withDeadline each call has its own.
+  await quote();
+  await quote();
+  await quote();
+  assert.equal(clock.elapsed(), 47_000);
+});
