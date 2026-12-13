@@ -756,24 +756,30 @@ test("options says when the symbol has none or the date is not an expiry", async
   assert.equal(JSON.parse(result.content[0].text).note, undefined);
 });
 
-test("historical keeps the adjusted close, and weekly and monthly tables drop Yahoo's extra row for now", async () => {
+test("historical keeps the adjusted close, and weekly and monthly tables fold in Yahoo's extra row for now", async () => {
   const day = (iso, close, extra = {}) => ({ date: new Date(iso), open: close, high: close, low: close, close, volume: 1, ...extra });
   let { result } = await call("historical", { symbol: "KO", period1: "2025-11-25" }, [day("2025-11-25T14:30:00Z", 72.61, { adjClose: 70.339 })]);
   let out = JSON.parse(result.content[0].text);
   assert.deepEqual(out.columns, ["date", "open", "high", "low", "close", "volume", "adjclose"]);
   assert.equal(out.rows[0][6], 70.339);
-  const months = [day("2026-11-01T04:00:00Z", 1), day("2026-12-01T05:00:00Z", 2), day("2026-12-11T21:39:52Z", 2)];
+  const months = [day("2026-11-01T04:00:00Z", 1), day("2026-12-01T05:00:00Z", 2), day("2026-12-30T21:39:52Z", 3)];
   ({ result } = await call("historical", { symbol: "^GSPC", period1: "2026-11-01", interval: "1mo" }, months));
-  assert.equal(JSON.parse(result.content[0].text).rows.length, 2);
+  out = JSON.parse(result.content[0].text);
+  assert.equal(out.rows.length, 2);
+  // The month's row has the latest close; the rest of it is the month's.
+  assert.deepEqual(out.rows[1], ["2026-12-01T05:00:00Z", 2, 3, 2, 3, 1]);
   ({ result } = await call("chart", { symbol: "^GSPC", period1: "2026-11-01", interval: "1mo" }, { meta: {}, quotes: months }));
   out = JSON.parse(result.content[0].text);
   assert.deepEqual(
     out.rows.map((r) => r[0]),
     ["2026-11-01T04:00:00Z", "2026-12-01T05:00:00Z"],
   );
-  const weeks = [day("2026-11-29T15:00:00Z", 1), day("2026-12-06T15:00:00Z", 2), day("2026-12-11T06:45:03Z", 2)];
+  assert.equal(out.rows[1][4], 3);
+  const weeks = [day("2026-11-29T15:00:00Z", 1), day("2026-12-06T15:00:00Z", 2), day("2026-12-11T06:45:03Z", 3)];
   ({ result } = await call("chart", { symbol: "^N225", period1: "2026-11-16", interval: "1wk" }, { meta: {}, quotes: weeks }));
-  assert.equal(JSON.parse(result.content[0].text).rows.length, 2);
+  out = JSON.parse(result.content[0].text);
+  assert.equal(out.rows.length, 2);
+  assert.equal(out.rows[1][4], 3);
   // Daily bars are never dropped, and a full week apart is a real bar.
   ({ result } = await call("chart", { symbol: "X", period1: "2026-11-16" }, { meta: {}, quotes: weeks }));
   assert.equal(JSON.parse(result.content[0].text).rows.length, 3);

@@ -207,6 +207,12 @@ test("showChart: Yahoo's extra row for now becomes the last bar's close", () => 
   const month = shapeShowChart({ meta: { gmtoffset: 0 }, quotes: monthly }, { symbol: "X", range: "max", interval: "1mo" });
   assert.equal(month.value.bars, 2);
   assert.equal(month.value.last, 3);
+  // November's bar in New York is from before the clocks went back; Yahoo's
+  // offset is the one in force now.
+  const autumn = [bar("2026-10-01T04:00:00Z", 1), bar("2026-11-01T04:00:00Z", 2), bar("2026-11-30T21:00:01Z", 3)];
+  const november = shapeShowChart({ meta: { gmtoffset: -18000 }, quotes: autumn }, { symbol: "X", range: "max", interval: "1mo" });
+  assert.equal(november.value.bars, 2);
+  assert.equal(november.value.last, 3);
   // A new period's own bar is kept.
   const next = [bar("2026-11-01T00:00:00Z", 1), bar("2026-12-01T00:00:00Z", 2)];
   assert.equal(shapeShowChart({ meta: { gmtoffset: 0 }, quotes: next }, { symbol: "X", range: "max", interval: "1mo" }).value.bars, 2);

@@ -378,6 +378,21 @@ export function buildChecks({ now = Date.now(), client, createHandler } = {}) {
       },
     },
     {
+      id: "chart.monthly",
+      promise: "chart by the month has one row a month, and the last one closes at the latest price",
+      async run({ call, t }) {
+        // Yahoo adds a row for now after the month's own bar, whose close lags.
+        const { isError, json, text } = await call("chart", { symbol: "BTC-USD", period1: daysAgo(now, 182), interval: "1mo" });
+        if (!t.ok(!isError && json, `chart failed: ${show(text)}`)) return;
+        const rows = checkTable(t, "chart 1mo", json, { minRows: 5 }) ?? [];
+        const months = rows.map((r) => String(r[0]).slice(0, 7));
+        t.ok(new Set(months).size === months.length, `a month has two rows: ${show(months)}`);
+        const close = rows.at(-1)?.[json.columns.indexOf("close")];
+        const price = json.meta?.regularMarketPrice;
+        t.ok(isNum(close) && isNum(price) && Math.abs(close - price) <= price * 0.02, `last close ${show(close)} is not the latest price ${show(price)}`);
+      },
+    },
+    {
       id: "historical.weekly",
       promise: "historical returns weekly rows as a dated table",
       async run({ call, t }) {

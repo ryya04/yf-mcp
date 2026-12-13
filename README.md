@@ -103,8 +103,8 @@ Results also say when something is missing rather than leave it out quietly:
   them when nothing else matched.
 - `options` adds a `note` for a symbol with no options and for a date that is not an
   expiry, naming the nearest ones.
-- Weekly and monthly price tables drop the extra row Yahoo appends for "now", which
-  repeats the last period.
+- Weekly, monthly and quarterly price tables fold the extra row Yahoo appends for "now"
+  into the last period's row, so that row's close is the latest price.
 - `insights` adds a `note` when Yahoo has nothing on a symbol.
 - Errors for an unknown symbol, a rate limit, a rejected session, a timeout, a network
   failure or an answer the library can't read end with what to do next. A web page from Yahoo is reported as
