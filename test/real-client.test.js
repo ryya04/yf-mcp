@@ -218,3 +218,14 @@ test("real client: screener keeps its rows when one is of an unknown kind", asyn
   );
   assert.equal(out.quotes[0].regularMarketTime, "2025-12-11T21:00:00Z");
 });
+
+test("real client: similar symbols marks the one Yahoo left out", async () => {
+  const body = { finance: { result: [{ symbol: "AAPL", recommendedSymbols: [{ symbol: "MSFT", score: 0.1 }] }], error: null } };
+  const { isError, text } = await callTool("recommendationsBySymbol", { symbols: ["AAPL", "NOPE"] }, [
+    [/recommendationsbysymbol/, () => json(body)],
+  ]);
+  assert.equal(isError, false, text);
+  const rows = JSON.parse(text);
+  assert.equal(rows[0].recommendedSymbols[0].symbol, "MSFT");
+  assert.match(rows[1].error, /^No similar symbols/);
+});

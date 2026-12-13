@@ -300,6 +300,22 @@ test("historical without period2 passes yahoo-finance2's own option check", asyn
   assert.equal(reached, true);
 });
 
+test("recommendationsBySymbol gives a row to each symbol Yahoo left out", async () => {
+  const aapl = { symbol: "AAPL", recommendedSymbols: [{ symbol: "MSFT", score: 0.1 }] };
+  let { result } = await call("recommendationsBySymbol", { symbols: ["nope", "aapl", "BRK.B", "AAPL"] }, [aapl]);
+  assert.deepEqual(JSON.parse(result.content[0].text), [
+    { symbol: "nope", error: "No similar symbols: Yahoo has none for this symbol, or does not know it. Check it with search." },
+    aapl,
+    {
+      symbol: "BRK.B",
+      error:
+        "No similar symbols: Yahoo has none for this symbol, or does not know it. Check it with search. If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
+    },
+  ]);
+  ({ result } = await call("recommendationsBySymbol", { symbols: "AAPL" }, [aapl]));
+  assert.deepEqual(JSON.parse(result.content[0].text), [aapl]);
+});
+
 test("the server reports its version", async () => {
   const init = await rpc(createMcpHandler({ client: {} }), "initialize", {
     protocolVersion: "2025-06-18",

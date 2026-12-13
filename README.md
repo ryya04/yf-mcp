@@ -62,6 +62,8 @@ Results also say when something is missing rather than leave it out quietly:
   quote, whether unknown or delisted. A quote Yahoo files under a different symbol
   comes last. Yahoo writes share classes with a hyphen, so `BRK.B` gets an error row
   that says to try `BRK-B`.
+- `recommendationsBySymbol` answers in the order asked, with an error row for each
+  symbol Yahoo has nothing for.
 - `fundamentalsTimeSeries` adds a `note` when Yahoo has no figures for the symbol and
   period, which is also how it answers an unknown symbol.
 - The six statement history modules of `quoteSummary` are mostly empty at Yahoo, which
@@ -126,7 +128,8 @@ secret, returns 404. Treat the full URL like a password: anyone who has it can u
    ```
 
 3. Add it as the environment variable `MCP_SECRET` (Production), then deploy.
-4. Check it works. This should return a JSON quote:
+4. Check it works. This should return a JSON quote, or an error row for a symbol Yahoo
+   has no quote for:
 
    ```
    curl "https://<your-project>.vercel.app/api/mcp/<MCP_SECRET>?check=AAPL"
