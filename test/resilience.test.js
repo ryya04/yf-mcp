@@ -266,3 +266,58 @@ test("client: many calls at once keep to the concurrency limit", async () => {
   for (const { isError, text } of results) assert.equal(isError, false, text);
   assert.equal(most, 2);
 });
+
+// What the agent reads when retries run out or the deadline passes.
+
+async function toolError(route, { env = {}, symbols = "AAPL" } = {}) {
+  const yahoo = fakeYahoo({ routes: [[/v7\/finance\/quote/, route]] });
+  const client = createClient({ fetch: yahoo.fetch, clock: fakeClock(), random: () => 0.5, write: () => {}, env });
+  const { isError, text } = await callTool(client, "quote", { symbols });
+  assert.equal(isError, true, text);
+  return text;
+}
+
+const hang = (url, init) => new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(init.signal.reason)));
+
+test("error text: the deadline says Yahoo did not answer and what to do", async () => {
+  assert.equal(
+    await toolError(hang),
+    "TimeoutError: Yahoo did not answer within 20 seconds. This server already retried. Try once more in a minute; if that fails too, tell the user Yahoo is not answering right now.",
+  );
+  // With a deadline too short for a second try, it does not claim one.
+  assert.equal(
+    await toolError(hang, { env: { YF_MCP_DEADLINE_MS: "4000" } }),
+    "TimeoutError: Yahoo did not answer within 4 seconds. Try once more in a minute; if that fails too, tell the user Yahoo is not answering right now.",
+  );
+});
+
+test("error text: a network failure names its cause", async () => {
+  assert.equal(
+    await toolError(() => {
+      throw fetchFailed("ECONNREFUSED");
+    }),
+    "NetworkError: Could not reach Yahoo (ECONNREFUSED). This server could not reach Yahoo, even after retrying. Try once more in a minute; if that fails too, tell the user Yahoo can't be reached from this server right now.",
+  );
+});
+
+test("error text: Yahoo failing every try says the retries were made", async () => {
+  assert.equal(
+    await toolError(() => new Response("<html>down</html>", { status: 503 })),
+    "HTTPError: Yahoo answered with a web page instead of data (HTTP 503). Yahoo is not serving data right now, even after retries. Tell the user and try again later.",
+  );
+});
+
+test("error text: a rate limit passes on how long Yahoo asked to wait", async () => {
+  assert.equal(
+    await toolError(() => new Response("Too Many Requests", { status: 429, headers: { "retry-after": "300" } })),
+    "HTTPError: Too Many Requests. Yahoo is rate-limiting this server and asked it to wait 5 minutes. Don't retry before then; tell the user.",
+  );
+  assert.equal(
+    await toolError(() => new Response("Too Many Requests", { status: 429, headers: { "retry-after": "30" } })),
+    "HTTPError: Too Many Requests. Yahoo is rate-limiting this server and asked it to wait 30 seconds. Don't retry before then; tell the user.",
+  );
+  assert.equal(
+    await toolError(() => new Response("Too Many Requests", { status: 429 })),
+    "HTTPError: Too Many Requests. Yahoo is rate-limiting this server. Don't retry right away; tell the user and try again later.",
+  );
+});
