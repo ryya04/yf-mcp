@@ -3,7 +3,7 @@
 // budget test can replay them offline. Run it by hand, rarely: it makes about
 // fifteen requests, one every two seconds.
 //
-//   node canary/record.js [outDir]     (default test/fixtures/budget)
+//   node canary/record.js [outDir] [name,name]   (default test/fixtures/budget, every call)
 //
 // Only response bodies from Yahoo's data endpoints are kept: no headers, no
 // cookies, and the crumb is never written. Review the diff before committing.
@@ -30,6 +30,7 @@ export const RECORDINGS = [
   ["recommendationsBySymbol", "recommendationsBySymbol", { symbols: "AAPL" }],
   ["insights", "insights", { symbol: "AAPL" }],
   ["fundamentalsTimeSeries", "fundamentalsTimeSeries", { symbol: "AAPL", statement: "financials", period1: "2024-12-01", period2: "2026-12-12" }],
+  ["priceStats", "priceStats", { symbols: ["AAPL", "NVDA"], benchmark: "^GSPC", period1: "2026-06-12", period2: "2026-12-11", sma: [] }],
 ];
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -42,7 +43,8 @@ async function main() {
   const callTool = createRunner();
   const recorded = new Date().toISOString().slice(0, 10);
   try {
-    for (const [name, tool, args] of RECORDINGS) {
+    const only = process.argv[3]?.split(",");
+    for (const [name, tool, args] of RECORDINGS.filter(([name]) => !only || only.includes(name))) {
       const mark = tap.log.length;
       const result = await callTool(tool, args);
       const responses = tap

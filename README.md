@@ -32,6 +32,7 @@ defaults to now.
 | `recommendationsBySymbol` | Similar symbols | `symbols` |
 | `insights` | Outlook, valuation, reports, developments | `symbol`, `reportsCount` |
 | `fundamentalsTimeSeries` | Statement figures over time | `symbol`, `statement`, `type`, `period1`, `period2` |
+| `priceStats` | Return, risk, moving averages, beta and correlation, computed from daily prices | `symbols`, `benchmark`, `period1`, `period2`, `sma` |
 
 `symbols` takes one symbol or a list of up to 50. The tool definitions are in
 [`lib/tools.js`](lib/tools.js).
@@ -93,6 +94,72 @@ Results also say when something is missing rather than leave it out quietly:
 The shaping is in [`lib/lean.js`](lib/lean.js), and the error text in
 [`lib/errors.js`](lib/errors.js).
 
+## Price statistics
+
+`priceStats` does the arithmetic on the server, so an assistant asked "how did NVDA do
+against AMD and the S&P 500 this year, and how risky was it?" makes one call and gets
+exact figures back, instead of reading hundreds of chart rows and adding them up itself.
+For up to 10 symbols over the same period (default: the last year) it returns:
+
+- the dates and number of closes used (`from`, `to`, `bars`), the `start` and `end`
+  closes, and the period's `high` and `low` with their dates;
+- `returnPct` (total return, with dividends), `priceReturnPct` (without dividends; a
+  single symbol leaves it out when it equals `returnPct`) and `annualReturnPct`;
+- `volatilityPct`, `maxDrawdownPct` with `drawdownPeak` and `drawdownTrough`, and the
+  best and worst day;
+- moving averages (`sma50`, `sma200` by default; `sma` picks others) and how far the last
+  close is above or below each (`vsSma50Pct`);
+- with `benchmark` (for example `^GSPC`): `beta` and `correlation` against it, and a row
+  for the benchmark itself;
+- the number of `dividends` and any `splits` in the period.
+
+One symbol comes back as one object; several come back as a table of `columns` and
+`rows`, with a `correlations` matrix between the symbols. A symbol Yahoo doesn't know gets
+a `{symbol, error}` row in `errors`, and the others still come back. A figure that would
+not mean anything, such as a volatility from five days, is left out, and the `note` says
+which and why. A comparison of five stocks and a benchmark over a year is about 2,200
+characters; one symbol is about 550. The same year as `chart` rows is about 18,000
+characters per symbol.
+
+How each figure is worked out (the code is in [`lib/analytics.js`](lib/analytics.js)):
+
+- **Units.** Every field ending in `Pct` is in percent: `12.5` means 12.5%, with two
+  decimals. Beta and correlation have two decimals. Prices keep the decimals Yahoo
+  quotes them in. Each symbol is in its own currency (`currency`); nothing is converted,
+  and a `note` says so when the currencies differ.
+- **Bars.** Daily bars, each dated with its trading date in the exchange's own time
+  zone. A bar with no price is skipped, never filled in, and the `note` counts them; the
+  next return then runs from the close before it. When Yahoo sends a second bar for the
+  same date (it does for the current session), the later one is kept. When the last bar's
+  session is still open, the `note` says the end is the latest price, not a close.
+- **Period.** `period1` and `period2` are inclusive dates. Returns are measured from the
+  last close before `period1`, which is `from`, so a period starting 1 January counts the
+  first trading day's move. A symbol with no earlier close (a new listing) starts from its
+  first close in the period, with a `note`.
+- **Adjusted closes.** Total return, annualised return, volatility, drawdown and best and
+  worst day use Yahoo's adjusted closes, which take out splits and add back dividends.
+  `start`, `end`, `priceReturnPct`, `high`, `low` and the moving averages use closes,
+  which Yahoo adjusts for splits only, as charts and `quote`'s `fiftyDayAverage` do. If the
+  two ever jump apart the way an unadjusted split would make them, the figures from closes
+  are left out and the `note` says on which date.
+- **Total return** = end / start − 1, on adjusted closes. **Annualised return** =
+  (end / start)^(365.25 / D) − 1, where D is the calendar days from `from` to `to`; only
+  when D is at least 357 (51 weeks), so a few months are never scaled up to a year.
+- **Volatility** = sample standard deviation (divisor n − 1) of daily log returns
+  ln(Pᵢ / Pᵢ₋₁), times √252, or √365 for crypto, which trades every day. Needs at least 20
+  daily returns.
+- **Maximum drawdown** = the lowest value of Pₜ / (highest P up to t) − 1, from `from` on.
+  **Best and worst day** are the largest and smallest simple daily returns Pᵢ / Pᵢ₋₁ − 1,
+  dated by the day they end on.
+- **Moving average** SMAₙ = mean of the last n closes up to `to`, reaching back before
+  `period1` as needed. Left out, with a `note`, when the symbol has fewer than n closes.
+- **Beta and correlation** use daily log returns on the dates both series have a close:
+  each return runs between two consecutive common dates, so a holiday in one market, or a
+  crypto weekend, folds into the next common day. Correlation is Pearson's; beta is
+  cov(symbol, benchmark) / var(benchmark). Each pair is aligned on its own, and needs at
+  least 20 common returns. Markets that close at different times of day (Tokyo and New
+  York) show lower same-day correlation than they really have, and the `note` says so.
+
 ## Checked promises
 
 **Output size.** Each tool's result for a typical call, in characters of JSON,
@@ -117,6 +184,7 @@ its ceiling. Raising a ceiling is a deliberate change to this table.
 | `recommendationsBySymbol` | AAPL | 252 | 216 | 300 |
 | `insights` | AAPL, defaults | 46,163 | 4,941 | 5,500 |
 | `fundamentalsTimeSeries` | AAPL income statement, 2 years quarterly | 32,898 | 5,053 | 5,600 |
+| `priceStats` | 2 symbols against ^GSPC, 6 months | 48,969 | 1,031 | 1,200 |
 <!-- budget:end -->
 
 **Live canary.** The tests never touch Yahoo, so on their own they can't notice

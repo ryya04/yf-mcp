@@ -30,6 +30,7 @@ const CALLS = [
   ["recommendationsBySymbol", "recommendationsBySymbol", undefined, "AAPL"],
   ["insights", "insights", undefined, "AAPL, defaults"],
   ["fundamentalsTimeSeries", "fundamentalsTimeSeries", undefined, "AAPL income statement, 2 years quarterly"],
+  ["priceStats", "priceStats", undefined, "2 symbols against ^GSPC, 6 months"],
 ];
 
 // The README table between the budget markers: id -> ceiling in characters.
