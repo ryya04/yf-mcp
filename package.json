@@ -1,10 +1,36 @@
 {
   "name": "yf-mcp",
-  "private": true,
+  "version": "0.3.0",
+  "description": "MCP server with read-only Yahoo Finance data: quotes, history, fundamentals, options. Lean JSON results, actionable errors.",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "yahoo-finance",
+    "stocks",
+    "finance",
+    "market-data",
+    "claude",
+    "ai"
+  ],
+  "homepage": "https://github.com/ryya04/yf-mcp#readme",
+  "bugs": {
+    "url": "https://github.com/ryya04/yf-mcp/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ryya04/yf-mcp.git"
+  },
+  "license": "MIT",
+  "mcpName": "io.github.ryya04/yf-mcp",
   "type": "module",
   "bin": {
     "yf-mcp": "bin/yf-mcp.js"
   },
+  "files": [
+    "bin/",
+    "lib/"
+  ],
   "engines": {
     "node": "22.x"
   },
