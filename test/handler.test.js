@@ -10,7 +10,7 @@ function setup({ secret = SECRET, quote } = {}) {
     calls.push(req);
     return new Response("mcp ok");
   };
-  const client = { quote: quote ?? (async (syms) => syms.map((s) => ({ symbol: s, regularMarketPrice: 1, currency: "USD", regularMarketTime: "t" }))) };
+  const client = { quote: quote ?? (async (syms) => syms.map((s) => ({ symbol: s, exchange: "NMS", marketState: "CLOSED", regularMarketPrice: 1, currency: "USD", regularMarketTime: "t" }))) };
   const handle = createHandler({ getSecret: () => secret, mcp, client });
   return { handle, calls };
 }
@@ -60,6 +60,27 @@ test("health check returns plain quotes", async () => {
     { symbol: "MSFT", price: 1, currency: "USD", time: "t" },
   ]);
   assert.equal(calls.length, 0);
+});
+
+test("health check gives an error row to a symbol without a quote", async () => {
+  // BRK.B: Yahoo sends a placeholder with no exchange, market state or price.
+  const quote = async (syms, _opts, moduleOptions) => {
+    assert.deepEqual(moduleOptions, { validateResult: false });
+    return [
+      { symbol: "AAPL", exchange: "NMS", marketState: "CLOSED", regularMarketPrice: 1, currency: "USD", regularMarketTime: "t" },
+      { symbol: "BRK.B", quoteType: "EQUITY" },
+    ];
+  };
+  const { handle } = setup({ quote });
+  const res = await handle(new Request(`https://x.test/api/mcp/${SECRET}?check=AAPL,%20BRK.B`));
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), [
+    { symbol: "AAPL", price: 1, currency: "USD", time: "t" },
+    {
+      symbol: "BRK.B",
+      error: "No quote: unknown or delisted symbol. Check it with search. If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
+    },
+  ]);
 });
 
 test("health check reports upstream errors as 502", async () => {
