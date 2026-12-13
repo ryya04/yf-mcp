@@ -300,6 +300,15 @@ test("historical without period2 passes yahoo-finance2's own option check", asyn
   assert.equal(reached, true);
 });
 
+test("the server reports its version", async () => {
+  const init = await rpc(createMcpHandler({ client: {} }), "initialize", {
+    protocolVersion: "2025-06-18",
+    capabilities: {},
+    clientInfo: { name: "t", version: "0" },
+  });
+  assert.equal(init.serverInfo.version, "0.3.0");
+});
+
 test("screener maps screen to scrIds", async () => {
   const { calls } = await call("screener", { screen: "most_actives", count: 10 });
   assert.deepEqual(calls[0].args, [{ count: 10, scrIds: "most_actives" }]);
