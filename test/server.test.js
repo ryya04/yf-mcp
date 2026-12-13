@@ -164,6 +164,18 @@ test("an unknown share class is pointed to the hyphen spelling, in errors too", 
   assert.match(JSON.parse(result.content[0].text).note, /check it with search\. If this is a share class, .* try BRK-B\. Otherwise use quoteSummary/);
 });
 
+test("quoteSummary says so when the price module is a placeholder", async () => {
+  const placeholder = { price: { maxAge: 1, priceHint: 2, quoteType: "EQUITY", symbol: "BRK.B" } };
+  let { result } = await call("quoteSummary", { symbol: "BRK.B", modules: ["price", "financialData"] }, placeholder);
+  assert.deepEqual(JSON.parse(result.content[0].text), {
+    price: { priceHint: 2, quoteType: "EQUITY", symbol: "BRK.B" },
+    note: "Yahoo has no data for this symbol, only a placeholder. Check it with search. If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
+  });
+  const real = { price: { symbol: "AAPL", exchange: "NMS", marketState: "CLOSED", regularMarketPrice: 5 } };
+  ({ result } = await call("quoteSummary", { symbol: "AAPL", modules: ["price"] }, real));
+  assert.equal(JSON.parse(result.content[0].text).note, undefined);
+});
+
 test("fundamentalsTimeSeries says so when Yahoo has nothing", async () => {
   const args = { statement: "financials", type: "annual", period1: "2024-01-01" };
   let { result } = await call("fundamentalsTimeSeries", { symbol: "BRK.B", ...args }, []);
