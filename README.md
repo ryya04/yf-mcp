@@ -77,6 +77,23 @@ Results also say when something is missing rather than leave it out quietly:
 The shaping is in [`lib/lean.js`](lib/lean.js), and the error text in
 [`lib/errors.js`](lib/errors.js).
 
+## Checked promises
+
+**Live canary.** The tests never touch Yahoo, so on their own they can't notice
+when Yahoo changes what it sends. [`canary/run.js`](canary/run.js) runs every tool
+through the real server against real Yahoo and checks that this README's promises
+still hold: a real quote for each asset class, the error rows and notes for
+unknown symbols and `BRK.B`, ISO dates, compact output, statement notes whose
+`fundamentalsTimeSeries` calls return figures, and that Yahoo still sends the
+false zeros the server removes. It checks shapes and rules, not prices. The
+[Canary workflow](.github/workflows/canary.yml) runs it every night and on demand;
+a broken promise turns the run red, with a report in its summary. Run it yourself
+with `npm run canary`. It makes about 30 requests, two seconds apart, and exits 0
+when everything held, 1 when a promise broke, and 2 when Yahoo couldn't be reached
+or blocked the runner, which proves nothing either way. GitHub's runners share
+addresses that Yahoo often blocks, so a run from your own connection is the surer
+check.
+
 ## Run locally
 
 Needs Node.js 22. Your MCP client starts the server itself, so there is nothing to
