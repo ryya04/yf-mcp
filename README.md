@@ -151,16 +151,19 @@ The assistant asks for it when you ask to see a chart ("show me Toyota over five
 years"). The other tools never show anything, so fetching numbers for an answer does
 not fill the conversation with charts.
 
-What the assistant gets back is a summary of about 300 characters: the range, the
-price the change is measured from, the last price, the change, the high and the low.
+What the assistant gets back is a summary of about 350 characters: the range, the
+close before its first bar, which the change is measured from, the last price, the
+change, and the highest and lowest close.
 The price rows go to the chart only, in the result's `_meta`, so they cost the assistant
 nothing. When you switch range, the chart tells the client what it now shows, so a
 follow-up question is about the right view.
 
 The chart loads another range with `showChartData`, a tool marked for the chart alone:
-a client that shows MCP Apps keeps it out of the assistant's tool list.
+a client that shows MCP Apps keeps it out of the assistant's tool list. Over HTTP a
+client without MCP Apps lists it all the same, so it answers as `showChart` does, with
+the summary as text and the rows in `_meta`.
 
-The chart is one self-contained page of about 33 kB, served by this server as the
+The chart is one self-contained page of about 37 kB, served by this server as the
 resource `ui://yf-mcp/chart-<digest>.html`. The digest is of the page itself, so a
 client that keeps pages never shows an old one against a newer server. It loads nothing
 from the network and needs no exception to the client's content security policy. In a client without MCP Apps,
@@ -249,7 +252,7 @@ its ceiling. Raising a ceiling is a deliberate change to this table.
 | `quoteSummary` | AAPL, default modules | 2,248 | 2,020 | 2,300 |
 | `quoteSummary-broad` | AAPL, 5 modules incl. insiderTransactions | 34,778 | 9,979 | 11,000 |
 | `chart` | AAPL, 6 months daily | 14,934 | 9,234 | 10,200 |
-| `showChart` | AAPL, 6 months (summary; the rows go to the widget) | 15,658 | 287 | 400 |
+| `showChart` | AAPL, 6 months (summary; the rows go to the widget) | 15,658 | 343 | 400 |
 | `historical` | AAPL, 1 year weekly | 7,132 | 3,836 | 4,300 |
 | `options` | AAPL, nearest expiry, every strike | 30,599 | 22,154 | 24,400 |
 | `options-narrow` | AAPL, calls within 10% | 30,599 | 7,331 | 8,100 |
@@ -457,12 +460,9 @@ Most tests use a fake client. `test/real-client.test.js` runs the real yahoo-fin
 over a fake network instead, because the error hints in `lib/errors.js` depend on the
 library's own wording. An upgrade that rewords its errors fails those tests.
 
-The chart widget's sources are in `ui/chart`, and its look is written down in
-[`ui/DESIGN.md`](ui/DESIGN.md). After changing them, run `npm run build:ui`, which writes
-the page the server sends to `lib/ui/chart-html.js`; that file is committed, and a test
-fails when it is out of date. `npm run ui:preview` opens the widget in a small MCP Apps
-host at http://127.0.0.1:4173/, with live data (add `-- --fixture` for recorded data),
-to try themes, locales and widths.
+The chart's look is written down in [`ui/DESIGN.md`](ui/DESIGN.md). `npm run ui:preview`
+opens it in a small MCP Apps host at http://127.0.0.1:4173/, with live data (add
+`-- --fixture` for recorded data), to try themes, locales and widths.
 
 ## Notes
 

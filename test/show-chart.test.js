@@ -73,8 +73,8 @@ test("showChart: the summary has the numbers and no rows; the rows go to the wid
       start: 100,
       last: 120,
       changePct: 20,
-      high: 125,
-      low: 102.123456789,
+      high: 120,
+      low: 104.123456789,
       note: undefined,
     },
   );
@@ -148,7 +148,8 @@ test("showChart: 1d draws pre-market and after-hours apart from the regular sess
   assert.equal(value.bars, 2);
   assert.equal(value.start, 100);
   assert.equal(value.last, 111);
-  assert.equal(value.high, 120);
+  // The highest close drawn, not a bar's own high.
+  assert.equal(value.high, 111);
   assert.equal(value.afterHours, 112);
   assert.equal(payload.rows.length, 4);
   assert.deepEqual(payload.regular, [sec("2026-12-11T14:30:00Z"), sec("2026-12-11T21:00:00Z")]);
@@ -198,8 +199,8 @@ test("showChart: Yahoo's extra row for now becomes the last bar's close", () => 
   const week = shapeShowChart({ meta: {}, quotes: weekly }, { symbol: "X", range: "5y", interval: "1wk" });
   assert.equal(week.value.bars, 2);
   assert.equal(week.value.last, 3);
-  assert.equal(week.value.high, 9);
-  assert.equal(week.value.low, -1, "the lows of the earlier bars still count");
+  assert.equal(week.value.high, 3);
+  assert.equal(week.value.low, 1, "high and low are the closes drawn");
   assert.equal(week.meta.rows.at(-1)[0], sec("2026-12-07T05:00:00Z"));
   // Late in a month the row is four weeks after the month's bar, and is
   // still the same month.
@@ -305,7 +306,8 @@ test("showChart: the most the widget can be sent stays a modest size", () => {
 
 // ---- Through the server ----------------------------------------------------
 
-async function rpc(handler, method, params = {}) {
+// The whole JSON-RPC answer, for a call that may be refused.
+async function fetch_(handler, method, params = {}) {
   const res = await handler(
     new Request("https://x.test/mcp", {
       method: "POST",
@@ -314,8 +316,10 @@ async function rpc(handler, method, params = {}) {
     }),
   );
   assert.equal(res.status, 200);
-  return (await res.json()).result;
+  return res.json();
 }
+
+const rpc = async (handler, method, params) => (await fetch_(handler, method, params)).result;
 
 function chartClient(result) {
   const calls = [];
@@ -377,19 +381,25 @@ test("showChart sends the assistant a summary and the widget its rows", async ()
   assert.ok(calls[0][1].period1 instanceof Date);
 });
 
-test("showChartData returns the rows as the result itself", async () => {
+test("showChartData answers as showChart does: a summary as text, the rows for the widget only", async () => {
   const { client, calls } = chartClient(DAILY);
   const result = await rpc(createMcpHandler({ client }), "tools/call", { name: "showChartData", arguments: { symbol: "AAPL", range: "1y" } });
-  const payload = JSON.parse(result.content[0].text);
+  // A client that shows no widgets lists this tool too: its text must not
+  // carry the rows into an assistant's context.
+  assert.equal(result.content.length, 1);
+  assert.ok(result.content[0].text.length < 400, result.content[0].text);
+  assert.equal(JSON.parse(result.content[0].text).rows, undefined);
+  assert.equal(result.structuredContent, undefined);
+  const payload = result._meta[CHART_META_KEY];
   assert.equal(payload.v, PAYLOAD_VERSION);
   assert.equal(payload.range, "1y");
   assert.equal(payload.rows.length, 2);
-  assert.equal(result._meta, undefined);
   // Another range asks Yahoo for no figures; a widget that has none asks.
   assert.equal(payload.facts, undefined);
   assert.equal(calls.quotes, undefined);
-  const again = await rpc(createMcpHandler({ client }), "tools/call", { name: "showChartData", arguments: { symbol: "AAPL", range: "1y", facts: true } });
-  const withFigures = JSON.parse(again.content[0].text);
+  const again = await rpc(createMcpHandler({ client }), "tools/call", { name: "showChartData", arguments: { symbol: "AAPL", range: "1y", facts: true, interval: "1wk" } });
+  const withFigures = again._meta[CHART_META_KEY];
+  assert.equal(calls.at(-1)[1].interval, "1wk", "the bar size the assistant chose is kept");
   assert.deepEqual(withFigures.facts, { open: 119, high52: 130 });
   assert.equal(withFigures.marketCap, 5e12);
   assert.equal(calls.quotes, 1);
@@ -436,6 +446,9 @@ test("the chart page's address changes with the page, and older addresses still 
     assert.equal(contents[0].text, CHART_HTML, uri);
     assert.equal(contents[0].mimeType, UI_MIME_TYPE);
   }
+  // Only the chart's own addresses: another widget's would not get this page.
+  const other = await fetch_(handler, "resources/read", { uri: "ui://yf-mcp/quote.html" });
+  assert.ok(other.error, "an address that is not the chart's is not found");
   // The page and the server agree on the shape of the rows.
   assert.equal(PAYLOAD_VERSION, PAGE_PAYLOAD_VERSION);
 });
@@ -468,9 +481,12 @@ async function stdioSession(capabilities) {
     await send({ jsonrpc: "2.0", method: "notifications/initialized" });
     const list = await send({ jsonrpc: "2.0", id: 2, method: "tools/list" });
     const pages = await send({ jsonrpc: "2.0", id: 3, method: "resources/list" });
+    const read = await send({ jsonrpc: "2.0", id: 4, method: "resources/read", params: { uri: "ui://yf-mcp/chart.html" } });
+    const current = await send({ jsonrpc: "2.0", id: 5, method: "resources/read", params: { uri: CHART_RESOURCE_URI } });
     return {
       tools: list.result.tools.map((t) => t.name),
       resources: pages.result.resources.map((r) => r.uri),
+      readsPage: Boolean(read.result?.contents?.length) || Boolean(current.result?.contents?.length),
       instructions: hello.result.instructions,
     };
   } finally {
@@ -484,6 +500,7 @@ test("over stdio, the chart tools and page are listed only for a client that sho
   assert.ok(!without.tools.includes("showChart"));
   assert.ok(!without.tools.includes("showChartData"));
   assert.deepEqual(without.resources, []);
+  assert.equal(without.readsPage, false, "the page cannot be read by an address either");
   // The instructions go to every client, so they name no tool that may be hidden.
   assert.doesNotMatch(without.instructions, /showChart/);
   const other = await stdioSession({ extensions: { [UI_EXTENSION]: { mimeTypes: ["text/other"] } } });
@@ -492,4 +509,76 @@ test("over stdio, the chart tools and page are listed only for a client that sho
   assert.ok(withUi.tools.includes("showChart"));
   assert.ok(withUi.tools.includes("showChartData"));
   assert.deepEqual(withUi.resources, [CHART_RESOURCE_URI]);
+  assert.equal(withUi.readsPage, true);
+});
+
+// ---- Findings of the independent review ---------------------------------------
+
+test("showChart: a range that starts on a day is measured from the close before that day", async () => {
+  // Yahoo's chartPreviousClose is the close of the day the request starts in,
+  // whose own bar comes back too. The bars before the range are asked for
+  // instead, and the last of them is the start.
+  const asked = [];
+  const quotes = [bar("2026-11-11T14:30:00Z", 90), bar("2026-11-12T14:30:00Z", 95), bar("2026-11-13T14:30:00Z", 100), bar("2026-12-11T14:30:00Z", 110)];
+  const client = { chart: async (...args) => (asked.push(args), { meta: { exchangeTimezoneName: "America/New_York", chartPreviousClose: 100 }, quotes }) };
+  const { value, meta } = await fetchShowChart(client, { symbol: "X", range: "1mo", interval: "1d" }, new Date("2026-12-13T15:00:00Z"));
+  assert.ok(asked[0][1].period1 < new Date("2026-11-13T00:00:00Z"), "asks from before the range");
+  assert.equal(value.from, "2026-11-13");
+  assert.equal(value.bars, 2);
+  assert.equal(value.start, 95);
+  assert.equal(value.changePct, 15.79);
+  assert.equal(meta.rows[0][0], sec("2026-11-13T14:30:00Z"));
+  assert.equal(meta.baseline, 95);
+});
+
+test("showChart: days and months are the exchange's own, whatever the season", () => {
+  // London in August is an hour ahead of what Yahoo's gmtoffset says in
+  // December: a bar at local midnight belongs to that day, not the one before.
+  const meta = { exchangeTimezoneName: "Europe/London", gmtoffset: 0 };
+  const quotes = [bar("2026-08-23T23:00:00Z", 10), bar("2026-08-24T23:00:00Z", 11)];
+  const { value } = shapeShowChart({ meta, quotes }, { symbol: "SHEL.L", range: "6mo", interval: "1d" });
+  assert.equal(value.from, "2026-08-24");
+  assert.equal(value.to, "2026-08-25");
+  // A week that starts on Monday 1 June in New York is June's, not May's.
+  const weeks = [];
+  for (let t = Date.parse("2015-01-05T05:00:00Z"); t < Date.parse("2026-06-10T00:00:00Z"); t += 7 * 86400000) weeks.push(bar(new Date(t).toISOString(), 1));
+  const june = weeks.findLast((w) => w.date < new Date("2026-06-02T00:00:00Z"));
+  june.date = new Date("2026-06-01T04:00:00Z");
+  june.close = 7;
+  const ny = { exchangeTimezoneName: "America/New_York", gmtoffset: -18000 };
+  const all = shapeShowChart({ meta: ny, quotes: weeks }, { symbol: "^GSPC", range: "max", interval: "1wk", resample: "1mo" });
+  assert.equal(all.value.interval, "1mo");
+  assert.equal(all.meta.rows.at(-1)[0], sec("2026-06-01T04:00:00Z"), "June starts with its own first week");
+});
+
+test("showChart: high and low are closes that are drawn, not Yahoo's ticks", () => {
+  const quotes = [bar("2026-12-10T14:30:00Z", 174, { high: 50037, low: 0.01 }), bar("2026-12-11T14:30:00Z", 175)];
+  const { value } = shapeShowChart({ meta: {}, quotes }, { symbol: "EURJPY=X", range: "6mo", interval: "1d" });
+  assert.equal(value.high, 175);
+  assert.equal(value.low, 174);
+});
+
+test("showChart: a day still trading closes at the latest price; a future's day is measured from its settlement", () => {
+  const meta = { instrumentType: "CURRENCY", regularMarketPrice: 174.032, regularMarketTime: new Date("2026-12-11T21:30:00Z") };
+  const daily = [bar("2026-12-10T00:00:00Z", 173.5), bar("2026-12-11T00:00:00Z", 173.865)];
+  assert.equal(shapeShowChart({ meta, quotes: daily }, { symbol: "EURJPY=X", range: "3mo", interval: "1d" }).value.last, 174.032);
+  // An earlier day's bar is left alone.
+  const stale = { ...meta, regularMarketTime: new Date("2026-12-09T21:30:00Z") };
+  assert.equal(shapeShowChart({ meta: stale, quotes: daily }, { symbol: "EURJPY=X", range: "3mo", interval: "1d" }).value.last, 173.865);
+
+  const future = { instrumentType: "FUTURE", previousClose: 81.91, regularMarketPrice: 82.5, regularMarketTime: new Date("2026-12-11T21:55:00Z") };
+  const ticks = [bar("2026-12-10T21:00:00Z", 81.37), bar("2026-12-11T10:00:00Z", 82), bar("2026-12-11T21:55:00Z", 82.4)];
+  const day = shapeShowChart({ meta: future, quotes: ticks }, { symbol: "CL=F", range: "1d", interval: "5m" });
+  assert.equal(day.value.start, 81.91);
+  assert.equal(day.value.last, 82.5);
+  // Crypto has no close: its day is the last 24 hours, from the bar before.
+  const coin = shapeShowChart({ meta: { ...future, instrumentType: "CRYPTOCURRENCY" }, quotes: ticks }, { symbol: "BTC-USD", range: "1d", interval: "5m" });
+  assert.equal(coin.value.start, 81.37);
+});
+
+test("showChart: the dividend yield of a share quoted in pence is not a hundred times too small", async () => {
+  const quote = (q) => ({ quote: async () => [q] });
+  assert.equal((await fetchFacts(quote({ currency: "GBp", dividendYield: 3.35, trailingAnnualDividendYield: 0.0004086818 }), "SHEL.L")).yield, 0.0335);
+  assert.equal(await fetchFacts(quote({ currency: "GBp", trailingAnnualDividendYield: 0.0004086818 }), "SHEL.L"), undefined);
+  assert.equal((await fetchFacts(quote({ currency: "USD", trailingAnnualDividendYield: 0.0031 }), "AAPL")).yield, 0.0031);
 });

@@ -46,7 +46,10 @@ export function readResult(result) {
   if (isPayload(fromMeta)) return { kind: "data", payload: fromMeta };
   const json = text === undefined ? undefined : parse(text);
   if (isPayload(json)) return { kind: "data", payload: json };
-  if (hasRows(fromMeta) || hasRows(json)) return { kind: "stale" };
+  // Rows in another shape: from a newer server than this page, which only a
+  // new page can draw, or from an older one, which can be asked for again.
+  const other = hasRows(fromMeta) ? fromMeta : hasRows(json) ? json : undefined;
+  if (other) return { kind: other.v > PAYLOAD_VERSION ? "stale" : "older" };
   if (json && typeof json === "object" && typeof json.symbol === "string") return { kind: "summary", summary: json };
   return { kind: "error", message: "The chart data could not be read." };
 }

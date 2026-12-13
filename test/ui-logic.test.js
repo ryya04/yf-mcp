@@ -146,10 +146,11 @@ test("chart ui: reads the rows from _meta, from the text, or learns it has to as
   for (const bad of [undefined, {}, { content: [] }, { content: [{ type: "text", text: "not json" }] }, { content: [{ type: "text", text: "[1]" }] }]) {
     assert.equal(readResult(bad).kind, "error", JSON.stringify(bad));
   }
-  // Rows in another version's shape mean the host is showing an old copy of
-  // the page: it says so, and does not draw them wrongly.
-  assert.equal(readResult({ _meta: { [META_KEY]: { v: 1, rows: [] } } }).kind, "stale");
+  // Rows in a newer shape mean the host is showing an old copy of the page:
+  // it says so, and does not draw them wrongly. Rows in an older shape are a
+  // result kept from before the page changed, and can be asked for again.
   assert.equal(readResult({ content: [{ type: "text", text: JSON.stringify({ v: 3, rows: [] }) }] }).kind, "stale");
+  assert.equal(readResult({ _meta: { [META_KEY]: { v: 1, rows: [] } } }).kind, "older");
 });
 
 test("chart ui: a tool error is shown without its label or its advice to the assistant", () => {
@@ -257,7 +258,10 @@ test("chart ui: numbers and dates follow the locale and the exchange's zone", ()
 test("chart ui: price decimals follow Yahoo's hint, with more for prices under 1", () => {
   assert.equal(priceDecimals(2, 338.65), 2);
   assert.equal(priceDecimals(4, 1.0843), 4);
-  assert.equal(priceDecimals(2, 0.0000123), 4);
+  assert.equal(priceDecimals(2, 0.5), 4);
+  // Four significant digits, however small: 0.00001230.
+  assert.equal(priceDecimals(2, 0.0000123), 8);
+  assert.equal(priceDecimals(5, 0.000008123), 9);
   assert.equal(priceDecimals(undefined, 10), 2);
   assert.equal(priceDecimals(-1, 10), 2);
 });

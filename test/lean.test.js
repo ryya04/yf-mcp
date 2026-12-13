@@ -448,3 +448,20 @@ test("the quote date fields match yahoo-finance2", async () => {
   dated.delete("expireIsoDate");
   assert.deepEqual([...dated].sort(), QUOTE_DATE_FIELDS);
 });
+
+test("foldLatest keeps a real bar that follows the spring clock change", () => {
+  const row = (iso, close) => ({ date: new Date(iso), open: close, high: close, low: close, close, volume: 1 });
+  // New York, 2026: clocks go forward on 8 March. 1 April starts at 04:00Z,
+  // an hour short of where March's offset puts it.
+  const months = [row("2026-02-01T05:00:00Z", 1), row("2026-03-01T05:00:00Z", 2), row("2026-04-01T04:00:00Z", 3)];
+  assert.equal(foldLatest(months, "1mo").length, 3);
+  // The week of 9 March starts 167 hours after the week of 2 March.
+  const weeks = [row("2026-03-02T05:00:00Z", 1), row("2026-03-09T04:00:00Z", 2)];
+  assert.equal(foldLatest(weeks, "1wk").length, 2);
+  // A quarter: 1 January to 1 April.
+  const quarters = [row("2026-01-01T05:00:00Z", 1), row("2026-04-01T04:00:00Z", 2)];
+  assert.equal(foldLatest(quarters, "3mo").length, 2);
+  // The row for now, late in the period, is still folded in.
+  assert.equal(foldLatest([...months.slice(0, 2), row("2026-03-31T20:00:00Z", 9)], "1mo").at(-1).close, 9);
+  assert.equal(foldLatest([weeks[0], row("2026-03-06T21:00:00Z", 9)], "1wk").at(-1).close, 9);
+});

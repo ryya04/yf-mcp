@@ -366,17 +366,25 @@ export function buildChecks({ now = Date.now(), client, createHandler } = {}) {
         // One trading day, however long ago the last one was: its regular
         // hours, with the pre-market before and the after-hours behind.
         const day = await call("showChartData", { symbol: "AAPL", range: "1d" });
-        if (!t.ok(!day.isError && day.json?.v === 2, `showChartData failed: ${show(day.text)}`)) return;
-        const span = day.json.rows.at(-1)[0] - day.json.rows[0][0];
-        t.ok(day.json.rows.length >= 30 && span <= 16 * 3600, `1d is ${day.json.rows.length} rows over ${span} seconds`);
-        const [open, close] = day.json.regular ?? [];
-        t.ok(close - open === 6.5 * 3600 || close - open === 3.5 * 3600, `regular hours are ${show(day.json.regular)}`);
-        t.ok(day.json.rows.some((r) => r[0] >= open && r[0] < close), "no row inside regular hours");
+        const dayRows = day.meta?.["yf-mcp/chart"];
+        if (!t.ok(!day.isError && dayRows?.v === 2, `showChartData failed: ${show(day.text)}`)) return;
+        // A client that shows no widgets lists this tool too: its text is a
+        // summary, as showChart's is.
+        t.ok(day.text.length < 400 && day.json?.rows === undefined, `showChartData's text is ${day.text.length} characters`);
+        const span = dayRows.rows.at(-1)[0] - dayRows.rows[0][0];
+        t.ok(dayRows.rows.length >= 30 && span <= 16 * 3600, `1d is ${dayRows.rows.length} rows over ${span} seconds`);
+        const [open, close] = dayRows.regular ?? [];
+        t.ok(close - open === 6.5 * 3600 || close - open === 3.5 * 3600, `regular hours are ${show(dayRows.regular)}`);
+        t.ok(dayRows.rows.some((r) => r[0] >= open && r[0] < close), "no row inside regular hours");
         // The whole history starts at the first trade, not where Yahoo's
         // monthly bars start (1985).
         const all = await call("showChartData", { symbol: "AAPL", range: "max" });
-        if (!t.ok(!all.isError && all.json?.v === 2, `showChartData max failed: ${show(all.text)}`)) return;
-        t.ok(all.json.interval === "1mo" && all.json.rows[0][0] < Date.UTC(1981, 0, 1) / 1000, `max starts ${new Date(all.json.rows[0][0] * 1000).toISOString()}, by ${all.json.interval}`);
+        const allRows = all.meta?.["yf-mcp/chart"];
+        if (!t.ok(!all.isError && allRows?.v === 2, `showChartData max failed: ${show(all.text)}`)) return;
+        t.ok(allRows.interval === "1mo" && allRows.rows[0][0] < Date.UTC(1981, 0, 1) / 1000, `max starts ${new Date(allRows.rows[0][0] * 1000).toISOString()}, by ${allRows.interval}`);
+        // A range is measured from the close before its first day, which is
+        // not among its rows.
+        t.ok(isNum(payload.baseline) && json.start === payload.baseline, `start ${show(json.start)} is not the baseline ${show(payload.baseline)}`);
       },
     },
     {

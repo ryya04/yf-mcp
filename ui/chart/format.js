@@ -117,11 +117,16 @@ export function safeLocale(locale) {
 // small price is not shown as 0.00.
 export function priceDecimals(priceHint, price) {
   const hint = Number.isInteger(priceHint) && priceHint >= 0 && priceHint <= 8 ? priceHint : 2;
-  if (Number.isFinite(price) && price !== 0 && Math.abs(price) < 1) return Math.max(hint, 4);
-  return hint;
+  if (!Number.isFinite(price) || price === 0 || Math.abs(price) >= 1) return hint;
+  // Four significant digits: 0.000008123 needs nine decimals, not four.
+  return Math.min(12, Math.max(hint, 4, 3 - Math.floor(Math.log10(Math.abs(price)))));
 }
 
-export function makeFormat({ locale, timeZone, interval, priceHint }) {
+// Currencies whose prices are whole numbers more often than not: a share at
+// 3,365 yen is not written 3,365.00.
+const WHOLE = new Set(["JPY", "KRW"]);
+
+export function makeFormat({ locale, timeZone, interval, priceHint, currency }) {
   const loc = safeLocale(locale);
   const tz = safeTimeZone(timeZone);
   const cache = new Map();
@@ -137,12 +142,19 @@ export function makeFormat({ locale, timeZone, interval, priceHint }) {
   };
   const fixed = (v, d, sign) =>
     number({ minimumFractionDigits: d, maximumFractionDigits: d, ...(sign && { signDisplay: "exceptZero" }) }).format(v);
+  // A price: Yahoo's decimals, without trailing zeros in a whole-number currency.
+  const trim = WHOLE.has(currency) && (priceHint ?? 2) <= 2;
+  const money = (v, ref, sign) => {
+    const d = priceDecimals(priceHint, ref);
+    if (!trim) return fixed(v, d, sign);
+    return number({ minimumFractionDigits: 0, maximumFractionDigits: d, ...(sign && { signDisplay: "exceptZero" }) }).format(v);
+  };
   const intraday = isIntraday(interval);
 
   return {
-    price: (v) => (Number.isFinite(v) ? fixed(v, priceDecimals(priceHint, v)) : "–"),
+    price: (v) => (Number.isFinite(v) ? money(v, v) : "–"),
     axisPrice: (v, decimals) => fixed(v, decimals),
-    change: (v, ref) => (Number.isFinite(v) ? fixed(v, priceDecimals(priceHint, ref), true) : ""),
+    change: (v, ref) => (Number.isFinite(v) ? money(v, ref, true) : ""),
     percent: (v) =>
       Number.isFinite(v)
         ? number({ style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2, signDisplay: "exceptZero" }).format(v)
@@ -154,7 +166,7 @@ export function makeFormat({ locale, timeZone, interval, priceHint }) {
       if (key === "volume") return number({ notation: "compact", maximumSignificantDigits: 3 }).format(v);
       if (key === "pe") return fixed(v, 2);
       if (key === "yield") return number({ style: "percent", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v);
-      return fixed(v, priceDecimals(priceHint, v));
+      return money(v, v);
     },
     // A market value, short: "$3.1T".
     cap: (v, currency) => {

@@ -43,6 +43,7 @@ const state = {
   series: undefined,
   marketCap: undefined, // { symbol, value }: sent with the first result only
   facts: undefined, // { symbol, values }: today's figures, sent the same way
+  closed: false, // the host is taking the page down
   failed: false, // nothing could be shown: the figures' row gives up its place
   hover: undefined,
   select: undefined, // a measured stretch: { a, b } bar positions
@@ -63,6 +64,9 @@ const canCallTools = () => Boolean(state.capabilities.serverTools);
 // ---- Host context: theme, fonts, locale, size ----------------------------
 
 function applyContext(update) {
+  // A host may send a fixed height on the way into full screen and only the
+  // display mode on the way out: the height it sent before no longer holds.
+  if (update.displayMode !== undefined && update.containerDimensions === undefined) delete state.context.containerDimensions;
   Object.assign(state.context, update);
   const context = state.context;
   if (update.styles?.variables) {
@@ -404,7 +408,7 @@ function showNotice(message, retry) {
 
 function buildFormat() {
   const payload = state.payload ?? {};
-  format = makeFormat({ locale: locale(), timeZone: payload.timezone, interval: payload.interval, priceHint: payload.priceHint });
+  format = makeFormat({ locale: locale(), timeZone: payload.timezone, interval: payload.interval, priceHint: payload.priceHint, currency: payload.currency });
 }
 
 function setPayload(payload) {
@@ -428,7 +432,9 @@ function announceView() {
   const s = state.series;
   if (!s?.n) return;
   const change = changeAt(s);
-  el.live.textContent = `${spanText()}: ${format.price(change.price)} ${state.payload.currency ?? ""}, ${changeText(change)}`;
+  // Spoken without the arrow: the sign says the direction.
+  const moved = change.abs === undefined ? "" : `, ${format.change(change.abs, change.price)} (${format.percent(change.pct)})`;
+  el.live.textContent = `${spanText()}: ${format.price(change.price)} ${state.payload.currency ?? ""}${moved}`;
 }
 
 // Handles a result, whether the host pushed it or the widget asked for it.
@@ -438,13 +444,15 @@ function accept(result, range) {
     setPayload(read.payload);
     return true;
   }
-  if (read.kind === "summary" && canCallTools() && !range) {
-    // The host kept only the assistant's text: ask for the rows.
-    load(read.summary.range ?? state.args?.range ?? "6mo", { symbol: read.summary.symbol, quiet: true });
+  if ((read.kind === "summary" || read.kind === "older") && canCallTools() && !range) {
+    // The host kept only the assistant's text, or this is a result from
+    // before the page changed: ask for the rows, at the bar size asked for.
+    const symbol = read.summary?.symbol ?? state.args?.symbol;
+    load(read.summary?.range ?? state.args?.range ?? "6mo", { symbol, quiet: true, interval: state.args?.interval });
     return true;
   }
   // An old copy of this page cannot be mended by asking again.
-  if (read.kind === "stale") {
+  if (read.kind === "stale" || read.kind === "older") {
     state.failed = true;
     showNotice();
     showMessage(text.stale);
@@ -465,9 +473,9 @@ function fail(message, range) {
 
 // Asks the server for another range, through the host. The answer comes back
 // to the widget only.
-async function load(range, { symbol, quiet, again = true } = {}) {
+async function load(range, { symbol, quiet, interval, again = true } = {}) {
   const target = symbol ?? state.payload?.symbol ?? state.args?.symbol;
-  if (!target || !canCallTools()) return;
+  if (!target || !canCallTools() || state.closed) return;
   const id = ++state.request;
   state.loading = range;
   state.failed = false;
@@ -476,17 +484,19 @@ async function load(range, { symbol, quiet, again = true } = {}) {
   renderAll();
   let ok = false;
   try {
-    const result = await bridge.request("tools/call", { name: TOOL, arguments: { symbol: target, range, ...(state.facts?.symbol !== target && { facts: true }) } });
-    if (id !== state.request) return;
+    const result = await bridge.request("tools/call", { name: TOOL, arguments: { symbol: target, range, ...(interval && { interval }), ...(state.facts?.symbol !== target && { facts: true }) } });
+    if (id !== state.request || state.closed) return;
+    // A refusal can come back as an error result too.
+    if (result?.isError && again) throw new Error("refused");
     state.loading = undefined;
     ok = accept(result, range);
   } catch (error) {
-    if (id !== state.request) return;
+    if (id !== state.request || state.closed) return;
     if (again) {
       // One refusal is often the host being busy: ask once more before
       // saying so.
       await new Promise((done) => setTimeout(done, 1500));
-      if (id === state.request) return load(range, { symbol, quiet, again: false });
+      if (id === state.request && !state.closed) return load(range, { symbol, quiet, interval, again: false });
       return;
     }
     state.loading = undefined;
@@ -640,15 +650,28 @@ const bridge = createBridge({
       if (!state.payload) showMessage(text.loading);
       renderAll();
     } else if (method === "ui/notifications/tool-result") {
+      // It replaces whatever range was on its way.
+      state.request++;
+      state.loading = undefined;
       accept(params);
     } else if (method === "ui/notifications/tool-cancelled") {
-      if (!state.payload) showMessage(text.cancelled);
+      if (!state.payload) {
+        state.failed = true;
+        showMessage(text.cancelled);
+        renderAll();
+      }
     } else if (method === "ui/notifications/host-context-changed") {
       applyContext(params);
     }
   },
   onRequest(method) {
-    if (method === "ui/resource-teardown") return {};
+    if (method === "ui/resource-teardown") {
+      // Nothing more is asked of the host, and no answer still on its way
+      // is drawn.
+      state.closed = true;
+      state.request++;
+      return {};
+    }
     return undefined;
   },
 });
