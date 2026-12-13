@@ -83,6 +83,25 @@ test("health check gives an error row to a symbol without a quote", async () => 
   ]);
 });
 
+test("health check refuses an empty or oversized list without calling Yahoo", async () => {
+  let called = 0;
+  const { handle } = setup({ quote: async () => (called++, []) });
+  for (const check of [",", "%20", " , ,", Array.from({ length: 51 }, (_, i) => `S${i}`).join(",")]) {
+    const res = await handle(new Request(`https://x.test/api/mcp/${SECRET}?check=${check}`));
+    assert.equal(res.status, 400, check);
+    assert.match((await res.json()).error, /1 to 50 symbols/);
+  }
+  assert.equal(called, 0);
+});
+
+test("health check gives times as ISO strings with milliseconds", async () => {
+  // Unchecked rows keep Yahoo's epoch seconds; monitors have always seen this format.
+  const quote = async () => [{ symbol: "AAPL", exchange: "NMS", marketState: "CLOSED", regularMarketPrice: 5, currency: "USD", regularMarketTime: 1765486800 }];
+  const { handle } = setup({ quote });
+  const res = await handle(new Request(`https://x.test/api/mcp/${SECRET}?check=AAPL`));
+  assert.deepEqual(await res.json(), [{ symbol: "AAPL", price: 5, currency: "USD", time: "2025-12-11T21:00:00.000Z" }]);
+});
+
 test("health check reports upstream errors as 502", async () => {
   const { handle } = setup({ quote: async () => { throw new Error("boom"); } });
   const res = await handle(new Request(`https://x.test/api/mcp/${SECRET}?check=AAPL`));
