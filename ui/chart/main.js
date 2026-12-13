@@ -118,6 +118,7 @@ function readColors() {
     ink2: read("--yf-ink-2"),
     ink3: read("--yf-ink-3"),
     hairline: read("--yf-hairline"),
+    wash: read("--yf-wash"),
     up: read("--yf-up"),
     down: read("--yf-down"),
   };

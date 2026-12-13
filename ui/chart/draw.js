@@ -34,7 +34,9 @@ export function draw(canvas, view) {
   const priceBottom = bottom - (volumeH ? volumeH + 10 : 0);
   const { ticks, decimals } = niceTicks(lo, hi, Math.max(2, Math.min(5, Math.floor((priceBottom - top) / 44))));
   const labels = ticks.map((t) => format.axisPrice(t, decimals));
-  const gutter = Math.ceil(Math.max(28, ...labels.map((l) => ctx.measureText(l).width))) + 10;
+  // The previous close is named in the gutter too, at the end of its line.
+  const baseLabel = view.showBaseline && series.baseline >= lo && series.baseline <= hi ? format.price(series.baseline) : undefined;
+  const gutter = Math.ceil(Math.max(28, ...[...labels, baseLabel ?? ""].map((l) => ctx.measureText(l).width))) + (baseLabel ? 14 : 10);
   const left = 0;
   const plotW = Math.max(10, width - gutter - left);
   const y = (v) => top + ((hi - v) / (hi - lo)) * (priceBottom - top);
@@ -46,13 +48,15 @@ export function draw(canvas, view) {
   ctx.strokeStyle = colors.hairline;
   ctx.fillStyle = colors.ink3;
   ctx.textAlign = "left";
+  const baseY = baseLabel === undefined ? undefined : half(y(series.baseline));
   ticks.forEach((t, k) => {
     const py = half(y(t));
     ctx.beginPath();
     ctx.moveTo(left, py);
     ctx.lineTo(left + plotW, py);
     ctx.stroke();
-    ctx.fillText(labels[k], left + plotW + 8, py);
+    // A label gives way to the previous close's when the two would touch.
+    if (baseY === undefined || Math.abs(py - baseY) > 16) ctx.fillText(labels[k], left + plotW + 8, py);
   });
 
   // Volume, in its own band under the prices.
@@ -71,8 +75,8 @@ export function draw(canvas, view) {
   }
 
   // The previous close, on a one-day chart.
-  if (view.showBaseline && series.baseline >= lo && series.baseline <= hi) {
-    const py = half(y(series.baseline));
+  if (baseLabel !== undefined) {
+    const py = baseY;
     ctx.save();
     ctx.setLineDash([3, 3]);
     ctx.strokeStyle = colors.ink3;
@@ -81,6 +85,16 @@ export function draw(canvas, view) {
     ctx.lineTo(left + plotW, py);
     ctx.stroke();
     ctx.restore();
+    // Its price, on a tab at the end of the line, a step stronger than the
+    // scale's own labels.
+    const w = Math.ceil(ctx.measureText(baseLabel).width) + 8;
+    ctx.fillStyle = colors.wash;
+    ctx.beginPath();
+    ctx.roundRect(left + plotW + 4, py - 9, w, 18, 4);
+    ctx.fill();
+    ctx.fillStyle = colors.ink2;
+    ctx.textAlign = "left";
+    ctx.fillText(baseLabel, left + plotW + 8, py);
   }
 
   // The line takes the colour of the change it shows, with a wash of it
