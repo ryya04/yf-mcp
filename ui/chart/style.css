@@ -348,6 +348,35 @@ footer {
     gap: var(--yf-2);
     padding: var(--yf-1) 0;
   }
+  /* The heading has the same three lines on every range, so the plot does
+     not move when one is chosen: the price, the change with what it spans,
+     and a line for trading after the close, which is kept when it is empty.
+     Neither of the last two wraps. */
+  .quote {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0 var(--yf-2);
+    min-height: 0;
+  }
+  #price,
+  #extended {
+    grid-column: 1 / -1;
+  }
+  #span,
+  #extended {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #change {
+    min-height: calc(var(--yf-text-md) * 1.4);
+  }
+  #extended,
+  #extended:empty {
+    display: block;
+    min-height: calc(var(--yf-text-sm) * 1.4);
+  }
   /* The plot runs edge to edge; what is read keeps a margin. */
   header,
   #notice,

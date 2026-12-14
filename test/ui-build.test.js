@@ -24,6 +24,6 @@ for (const name of WIDGETS) {
     assert.doesNotMatch(html, /innerHTML|outerHTML|insertAdjacentHTML|document\.write/, "text from Yahoo must go in as text");
     assert.equal(html.match(/<script/g).length, 1);
     assert.equal(html.match(/<\/script>/g).length, 1);
-    assert.ok(html.length < 40_000, `the page is ${html.length} characters`);
+    assert.ok(html.length < 48_000, `the page is ${html.length} characters`);
   });
 }

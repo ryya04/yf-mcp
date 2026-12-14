@@ -5,6 +5,7 @@ import { timeTicks } from "./time.js";
 
 const AXIS_H = 24; // room for the time labels
 const LABEL_PX = 11;
+const END = 4; // on a phone, what the dot on the latest price needs at the right edge
 const SIDE = 16; // on a phone, what is written inside the plot keeps the page's margin
 export const COMPACT_BELOW = 480; // narrower than this, the scale moves inside the plot
 const half = (v) => Math.round(v) + 0.5; // a 1px line on the pixel grid
@@ -72,7 +73,6 @@ export function draw(canvas, view) {
   const gutter = compact ? 6 : Math.ceil(Math.max(28, ...[...labels, baseLabel ?? ""].map((l) => ctx.measureText(l).width))) + (baseLabel ? 14 : 10);
   // A label inside the plot: on the surface's colour, so the line passing
   // under it does not cut through the figures.
-  const left = 0;
   // A label inside the plot, at the left: the latest price, at the right,
   // stays clear. It is drawn under the line, and on nothing: the page has no
   // surface of its own, and the host's may not be the colour it names.
@@ -80,11 +80,20 @@ export function draw(canvas, view) {
     ctx.save();
     ctx.textAlign = "left";
     ctx.fillStyle = color;
-    ctx.fillText(label, left + SIDE, py);
+    ctx.fillText(label, SIDE, py);
     ctx.restore();
   };
   const later = [];
-  const plotW = Math.max(10, width - gutter - left);
+  // On a phone the line runs from the screen's very edge to its other edge,
+  // less the room the latest price's dot needs: the first bar's centre is at
+  // 0 and the last one's at width - END, so half a bar hangs off either side.
+  const edgeToEdge = compact && n > 1;
+  const plotW = edgeToEdge ? ((width - END) * n) / (n - 1) : Math.max(10, width - gutter);
+  const left = edgeToEdge ? -plotW / (2 * n) : 0;
+  // Where the guides and the axis run: the plot's width, which on a phone
+  // is the screen's.
+  const lineFrom = edgeToEdge ? 0 : left;
+  const lineTo = edgeToEdge ? width : left + plotW;
   const y = (v) => top + ((hi - v) / (hi - lo)) * (priceBottom - top);
   const x = (i) => barX(i, n, left, plotW);
   const step = plotW / n;
@@ -107,8 +116,8 @@ export function draw(canvas, view) {
     if (alpha <= 0.02 || py < top - 1 || py > priceBottom + 1) return;
     ctx.globalAlpha = alpha;
     ctx.beginPath();
-    ctx.moveTo(left, py);
-    ctx.lineTo(left + plotW, py);
+    ctx.moveTo(lineFrom, py);
+    ctx.lineTo(lineTo, py);
     ctx.stroke();
     // A label gives way to the previous close's when the two would touch.
     if (baseY === undefined || Math.abs(py - baseY) > 16) {
@@ -151,8 +160,9 @@ export function draw(canvas, view) {
     ctx.setLineDash([3, 3]);
     ctx.strokeStyle = colors.ink3;
     ctx.beginPath();
-    ctx.moveTo(left, py);
-    ctx.lineTo(left + plotW, py);
+    ctx.moveTo(lineFrom, py);
+    // On a phone its price sits on the line itself: the dashes stop at it.
+    ctx.lineTo(compact ? width - SIDE - Math.ceil(ctx.measureText(baseLabel).width) - 12 : lineTo, py);
     ctx.stroke();
     ctx.restore();
     // Its price, on a tab at the end of the line, a step stronger than the
@@ -180,13 +190,20 @@ export function draw(canvas, view) {
   const py = view.morph ? settled.map((v, i) => blend(view.morph.py, n > 1 ? i / (n - 1) : 0, v, view.morph.k)) : settled;
   const slopes = tangents(py);
   const path = (from, to) => curve(ctx, x, py, slopes, from, to);
+  // On a phone the latest price's dot sits a little in from the edge so that
+  // it is whole. The line and its wash carry on level to the edge itself, so
+  // no strip of the screen is left bare beside them.
+  const tail = (i) => {
+    if (edgeToEdge) ctx.lineTo(width, py[i]);
+  };
   const r0 = series.r0;
   const r1 = series.r1;
   const tone = view.dir > 0 ? colors.up : view.dir < 0 ? colors.down : colors.ink;
   if (r1 > r0) {
     ctx.beginPath();
     path(r0, r1);
-    ctx.lineTo(x(r1), priceBottom);
+    if (r1 === n - 1) tail(r1);
+    ctx.lineTo(r1 === n - 1 && edgeToEdge ? width : x(r1), priceBottom);
     ctx.lineTo(x(r0), priceBottom);
     ctx.closePath();
     const wash = ctx.createLinearGradient(0, top, 0, priceBottom);
@@ -206,20 +223,22 @@ export function draw(canvas, view) {
     if (to <= from) continue;
     ctx.beginPath();
     path(from, to);
+    if (to === n - 1) tail(to);
     ctx.strokeStyle = stroke;
     ctx.stroke();
   }
   // The scale's labels, over the line where they sit inside the plot.
   for (const paint of later) paint();
   // The last price, marked.
-  dot(ctx, x(n - 1), py[n - 1], 3, r1 === n - 1 ? tone : colors.ink3, colors.bg);
+  // (Without its ring there: it would cut the line that runs on past it.)
+  dot(ctx, x(n - 1), py[n - 1], 3, r1 === n - 1 ? tone : colors.ink3, edgeToEdge ? undefined : colors.bg);
 
   // Time axis.
   ctx.lineWidth = 1;
   ctx.strokeStyle = colors.hairline;
   ctx.beginPath();
-  ctx.moveTo(left, half(bottom));
-  ctx.lineTo(left + plotW, half(bottom));
+  ctx.moveTo(lineFrom, half(bottom));
+  ctx.lineTo(lineTo, half(bottom));
   ctx.stroke();
   ctx.fillStyle = colors.ink3;
   ctx.textBaseline = "middle";
@@ -246,7 +265,7 @@ export function draw(canvas, view) {
     const w = ctx.measureText(text).width;
     // A label starts at its bar; near the right edge it is pulled back in.
     const edge = compact ? SIDE : 0;
-    const lx = Math.max(left + edge, Math.min(x(mark.index) - step / 2, width - edge - w));
+    const lx = Math.max(edge, Math.min(x(mark.index) - step / 2, width - edge - w));
     if (lx < lastRight + 10) continue;
     const time = series.t[mark.index];
     ctx.fillText(text, then && turn < 1 ? lx + (xThen(time) - xNow(time)) * (1 - turn) : lx, labelY);
@@ -356,10 +375,12 @@ function curve(ctx, x, py, m, from, to) {
 
 // A marker with a ring of the surface colour, so it reads over the line.
 function dot(ctx, cx, cy, r, fill, ring) {
-  ctx.beginPath();
-  ctx.arc(cx, cy, r + 2, 0, Math.PI * 2);
-  ctx.fillStyle = ring;
-  ctx.fill();
+  if (ring) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, r + 2, 0, Math.PI * 2);
+    ctx.fillStyle = ring;
+    ctx.fill();
+  }
   ctx.beginPath();
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fillStyle = fill;
