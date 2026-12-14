@@ -480,8 +480,11 @@ Add that once as a custom connector with no sign-in, using the `MCP_SECRET` set 
 Vercel's Preview environment. To try a pull request, force-push its branch onto
 `preview` (`git push --force origin <branch>:preview`), wait for Vercel to build, and
 open a new chat. Reconnect the connector only when the change adds or renames a tool;
-a change to the chart page is picked up by itself. One pull request at a time: `preview`
-shows the last one pushed.
+a change to the chart page is picked up by itself.
+
+It is one slot, shared by everyone who can push: `preview` shows the last pull request
+pushed, so check that nobody is in the middle of trying theirs before you overwrite it.
+Leave the branch out of any branch protection rule, or the force-push is refused.
 
 ## Notes
 
