@@ -165,7 +165,7 @@ a client that shows MCP Apps keeps it out of the assistant's tool list. Over HTT
 client without MCP Apps lists it all the same, so it answers as `showChart` does, with
 the summary as text and the rows in `_meta`.
 
-The chart is one self-contained page of about 37 kB, served by this server as the
+The chart is one self-contained page of about 40 kB, served by this server as the
 resource `ui://yf-mcp/chart-<digest>.html`. The digest is of the page itself, so a
 client that keeps pages never shows an old one against a newer server. It loads nothing
 from the network and needs no exception to the client's content security policy. In a client without MCP Apps,
