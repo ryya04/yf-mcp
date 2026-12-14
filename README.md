@@ -466,6 +466,23 @@ The chart's look is written down in [`ui/DESIGN.md`](ui/DESIGN.md). `npm run ui:
 opens it in a small MCP Apps host at http://127.0.0.1:4173/, with live data (add
 `-- --fixture` for recorded data), to try themes, locales and widths.
 
+### Trying a change in Claude before it merges
+
+The branch `preview` is there to be overwritten. Vercel serves whatever was pushed to it
+last at one address that does not change, so a single connector in Claude can follow any
+pull request:
+
+```
+https://<project>-git-preview-<team>.vercel.app/api/mcp/<MCP_SECRET>
+```
+
+Add that once as a custom connector with no sign-in, using the `MCP_SECRET` set for
+Vercel's Preview environment. To try a pull request, force-push its branch onto
+`preview` (`git push --force origin <branch>:preview`), wait for Vercel to build, and
+open a new chat. Reconnect the connector only when the change adds or renames a tool;
+a change to the chart page is picked up by itself. One pull request at a time: `preview`
+shows the last one pushed.
+
 ## Notes
 
 - This project is not affiliated with Yahoo. Data comes from Yahoo Finance's public
