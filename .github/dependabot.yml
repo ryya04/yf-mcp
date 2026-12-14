@@ -16,6 +16,12 @@ updates:
       npm-dev:
         dependency-type: development
         patterns: ["*"]
+    # ext-apps 2 is built on the split SDK packages and breaks the preview
+    # host (scripts/preview-host.js), which no test runs. It moves with a port
+    # of that script, not by itself.
+    ignore:
+      - dependency-name: "@modelcontextprotocol/ext-apps"
+        update-types: ["version-update:semver-major"]
     commit-message:
       prefix: build
       include: scope

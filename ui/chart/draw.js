@@ -5,6 +5,7 @@ import { timeTicks } from "./time.js";
 
 const AXIS_H = 24; // room for the time labels
 const LABEL_PX = 11;
+const END = 4; // on a phone, what the dot on the latest price needs at the right edge
 const SIDE = 16; // on a phone, what is written inside the plot keeps the page's margin
 export const COMPACT_BELOW = 480; // narrower than this, the scale moves inside the plot
 const half = (v) => Math.round(v) + 0.5; // a 1px line on the pixel grid
@@ -72,7 +73,6 @@ export function draw(canvas, view) {
   const gutter = compact ? 6 : Math.ceil(Math.max(28, ...[...labels, baseLabel ?? ""].map((l) => ctx.measureText(l).width))) + (baseLabel ? 14 : 10);
   // A label inside the plot: on the surface's colour, so the line passing
   // under it does not cut through the figures.
-  const left = 0;
   // A label inside the plot, at the left: the latest price, at the right,
   // stays clear. It is drawn under the line, and on nothing: the page has no
   // surface of its own, and the host's may not be the colour it names.
@@ -80,11 +80,16 @@ export function draw(canvas, view) {
     ctx.save();
     ctx.textAlign = "left";
     ctx.fillStyle = color;
-    ctx.fillText(label, left + SIDE, py);
+    ctx.fillText(label, SIDE, py);
     ctx.restore();
   };
   const later = [];
-  const plotW = Math.max(10, width - gutter - left);
+  // On a phone the line runs from the screen's very edge to its other edge,
+  // less the room the latest price's dot needs: the first bar's centre is at
+  // 0 and the last one's at width - END, so half a bar hangs off either side.
+  const edgeToEdge = compact && n > 1;
+  const plotW = edgeToEdge ? ((width - END) * n) / (n - 1) : Math.max(10, width - gutter);
+  const left = edgeToEdge ? -plotW / (2 * n) : 0;
   const y = (v) => top + ((hi - v) / (hi - lo)) * (priceBottom - top);
   const x = (i) => barX(i, n, left, plotW);
   const step = plotW / n;
@@ -246,7 +251,7 @@ export function draw(canvas, view) {
     const w = ctx.measureText(text).width;
     // A label starts at its bar; near the right edge it is pulled back in.
     const edge = compact ? SIDE : 0;
-    const lx = Math.max(left + edge, Math.min(x(mark.index) - step / 2, width - edge - w));
+    const lx = Math.max(edge, Math.min(x(mark.index) - step / 2, width - edge - w));
     if (lx < lastRight + 10) continue;
     const time = series.t[mark.index];
     ctx.fillText(text, then && turn < 1 ? lx + (xThen(time) - xNow(time)) * (1 - turn) : lx, labelY);
