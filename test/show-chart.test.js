@@ -78,7 +78,7 @@ test("showChart: the summary has the numbers and no rows; the rows go to the wid
       note: undefined,
     },
   );
-  assert.match(value.note, /chart/);
+  assert.match(value.note, /never say it is shown/);
   assert.equal(meta.v, PAYLOAD_VERSION);
   assert.deepEqual(meta.columns, ["t", "c", "v"]);
   assert.deepEqual(meta.rows[1], [sec("2026-12-10T14:30:00Z"), 104.1235, 1000]);
