@@ -67,6 +67,7 @@ test("canary: Yahoo answering BRK.B differently is a broken promise, and the rep
   assert.equal(report.exitCode, 1);
   const [check] = report.checks;
   assert.equal(check.status, "fail");
+  assert.equal(check.attempts, 2);
   assert.match(check.problems.join("\n"), /^BRK\.B row: expected .*try BRK-B.*, got \{"symbol":"BRK\.B","shortName"/m);
   assert.match(formatText(report), /FAIL {5}quote\.missing: /);
   assert.ok(!JSON.stringify(report).includes(CRUMB), "the crumb leaked into the report");
@@ -87,6 +88,30 @@ test("canary: promises that hold pass, and every result is checked for lean outp
   const problems = noisy.checks[0].problems.join("\n");
   assert.match(problems, /quote: empty object at \$\[0\]\.bookValue/);
   assert.doesNotMatch(problems, /float noise/);
+});
+
+test("canary: a promise that fails once and holds on the retry passes, and the report says so", async () => {
+  // Yahoo sends one odd answer, then goes back to normal.
+  let odd = true;
+  const report = await run(
+    fakeYahoo([
+      [
+        /v7\/finance\/quote/,
+        (url) => {
+          const extra = odd ? { bookValue: {} } : {};
+          odd = false;
+          return quotes(asked(url).map((s) => quoteRow(s, extra)));
+        },
+      ],
+    ]),
+    ["quote.fields"],
+  );
+  assert.equal(report.verdict, "pass", formatText(report));
+  const [check] = report.checks;
+  assert.equal(check.attempts, 2);
+  assert.deepEqual(check.problems, []);
+  assert.match(check.observations.join("\n"), /failed once, then held on the retry\. The first attempt: .*empty object at \$\[0\]\.bookValue/);
+  assert.match(formatText(report), /quote\.fields: failed once, then held on the retry/);
 });
 
 test("canary: a web page from one endpoint is a failure when others answer, and a block when none do", async () => {

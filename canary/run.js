@@ -12,7 +12,8 @@
 //   3  the canary itself failed to run
 //
 // About 30 requests, one at a time, two seconds apart (CANARY_DELAY_MS), and
-// at most one retry per check, 20 seconds later (CANARY_RETRY_DELAY_MS).
+// at most one retry per check that was blocked or failed, 20 seconds later
+// (CANARY_RETRY_DELAY_MS).
 // When GITHUB_STEP_SUMMARY is set, a Markdown report is appended to it.
 import { appendFile, writeFile } from "node:fs/promises";
 import { parseArgs } from "node:util";
