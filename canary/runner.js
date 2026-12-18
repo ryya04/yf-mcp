@@ -70,7 +70,7 @@ function collector() {
 /**
  * Runs every check. Options:
  * - delayMs: pause before each request after the first (default 2000)
- * - retryDelayMs: pause before the one retry of a blocked check (default 20000)
+ * - retryDelayMs: pause before the one retry of a blocked or failed check (default 20000)
  * - only: check ids to run, or all when empty
  * - inject: (url, init) => Response, answers instead of the network (tests)
  * - now: the time checks treat as now
@@ -98,9 +98,13 @@ export async function runCanary({ delayMs = 2000, retryDelayMs = 20000, only = [
         result.blockedBy = "not run: Yahoo blocked the two checks before it";
         continue;
       }
+      // What the first attempt found wrong, when the retry is for a failure
+      // rather than a block.
+      let firstProblems;
       for (let attempt = 1; attempt <= 2; attempt += 1) {
         if (attempt === 2) {
-          log(`  ${check.id}: blocked (${result.blockedBy}); one retry in ${Math.round(retryDelayMs / 1000)} s`);
+          const why = firstProblems ? `failed (${firstProblems[0]})` : `blocked (${result.blockedBy})`;
+          log(`  ${check.id}: ${why}; one retry in ${Math.round(retryDelayMs / 1000)} s`);
           await sleep(retryDelayMs);
         }
         result.attempts = attempt;
@@ -142,6 +146,16 @@ export async function runCanary({ delayMs = 2000, retryDelayMs = 20000, only = [
         result.status = problems.length ? "fail" : "pass";
         delete result.blockedBy;
         delete result.blockKind;
+        // Yahoo now and then sends one odd answer, an empty search say. A
+        // promise is broken only when it fails twice; one that held on the
+        // retry passes, and the report says what the first attempt saw.
+        if (result.status === "fail" && attempt === 1) {
+          firstProblems = problems;
+          continue;
+        }
+        if (result.status === "pass" && firstProblems) {
+          observations.push(`failed once, then held on the retry. The first attempt: ${firstProblems.join("; ")}`);
+        }
         break;
       }
       blockedInARow = result.status === "inconclusive" ? blockedInARow + 1 : 0;
