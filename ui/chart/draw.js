@@ -5,8 +5,9 @@ import { timeTicks } from "./time.js";
 
 const AXIS_H = 24; // room for the time labels
 const LABEL_PX = 11;
+const DOT_R = 3; // the dot on the latest price
+const END = DOT_R; // on a phone that dot touches the right edge, whole
 const SIDE = 16; // on a phone, what is written inside the plot keeps the page's margin
-const END = SIDE; // and so does the dot on the latest price, where the line ends
 export const COMPACT_BELOW = 480; // narrower than this, the scale moves inside the plot
 const half = (v) => Math.round(v) + 0.5; // a 1px line on the pixel grid
 
@@ -84,11 +85,10 @@ export function draw(canvas, view) {
     ctx.restore();
   };
   const later = [];
-  // On a phone the line starts at the screen's very edge and ends at the
-  // latest price's dot, which sits at the page's margin: the first bar's
-  // centre is at 0 and the last one's at width - END. Against the edge itself
-  // the dot is crowded, and a screen's rounded corner or a host's inset can
-  // cut it.
+  // On a phone the line runs from the screen's very edge to its other edge,
+  // where it ends in the latest price's dot: the first bar's centre is at 0
+  // and the last one's at width - END, so the dot is whole and touches the
+  // edge, with no line carrying on past it.
   const edgeToEdge = compact && n > 1;
   const plotW = edgeToEdge ? ((width - END) * n) / (n - 1) : Math.max(10, width - gutter);
   const left = edgeToEdge ? -plotW / (2 * n) : 0;
@@ -198,7 +198,10 @@ export function draw(canvas, view) {
   if (r1 > r0) {
     ctx.beginPath();
     path(r0, r1);
-    ctx.lineTo(x(r1), priceBottom);
+    // The wash carries on under the dot to the edge itself.
+    const end = r1 === n - 1 && edgeToEdge ? width : x(r1);
+    if (end > x(r1)) ctx.lineTo(end, py[r1]);
+    ctx.lineTo(end, priceBottom);
     ctx.lineTo(x(r0), priceBottom);
     ctx.closePath();
     const wash = ctx.createLinearGradient(0, top, 0, priceBottom);
@@ -225,7 +228,7 @@ export function draw(canvas, view) {
   for (const paint of later) paint();
   // The last price, marked.
   // (Without its ring on a phone: the page has no surface of its own there.)
-  dot(ctx, x(n - 1), py[n - 1], 3, r1 === n - 1 ? tone : colors.ink3, edgeToEdge ? undefined : colors.bg);
+  dot(ctx, x(n - 1), py[n - 1], DOT_R, r1 === n - 1 ? tone : colors.ink3, edgeToEdge ? undefined : colors.bg);
 
   // Time axis.
   ctx.lineWidth = 1;
