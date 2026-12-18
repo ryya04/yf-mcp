@@ -5,8 +5,8 @@ import { timeTicks } from "./time.js";
 
 const AXIS_H = 24; // room for the time labels
 const LABEL_PX = 11;
-const END = 4; // on a phone, what the dot on the latest price needs at the right edge
 const SIDE = 16; // on a phone, what is written inside the plot keeps the page's margin
+const END = SIDE; // and so does the dot on the latest price, where the line ends
 export const COMPACT_BELOW = 480; // narrower than this, the scale moves inside the plot
 const half = (v) => Math.round(v) + 0.5; // a 1px line on the pixel grid
 
@@ -84,9 +84,11 @@ export function draw(canvas, view) {
     ctx.restore();
   };
   const later = [];
-  // On a phone the line runs from the screen's very edge to its other edge,
-  // less the room the latest price's dot needs: the first bar's centre is at
-  // 0 and the last one's at width - END, so half a bar hangs off either side.
+  // On a phone the line starts at the screen's very edge and ends at the
+  // latest price's dot, which sits at the page's margin: the first bar's
+  // centre is at 0 and the last one's at width - END. Against the edge itself
+  // the dot is crowded, and a screen's rounded corner or a host's inset can
+  // cut it.
   const edgeToEdge = compact && n > 1;
   const plotW = edgeToEdge ? ((width - END) * n) / (n - 1) : Math.max(10, width - gutter);
   const left = edgeToEdge ? -plotW / (2 * n) : 0;
@@ -190,20 +192,13 @@ export function draw(canvas, view) {
   const py = view.morph ? settled.map((v, i) => blend(view.morph.py, n > 1 ? i / (n - 1) : 0, v, view.morph.k)) : settled;
   const slopes = tangents(py);
   const path = (from, to) => curve(ctx, x, py, slopes, from, to);
-  // On a phone the latest price's dot sits a little in from the edge so that
-  // it is whole. The line and its wash carry on level to the edge itself, so
-  // no strip of the screen is left bare beside them.
-  const tail = (i) => {
-    if (edgeToEdge) ctx.lineTo(width, py[i]);
-  };
   const r0 = series.r0;
   const r1 = series.r1;
   const tone = view.dir > 0 ? colors.up : view.dir < 0 ? colors.down : colors.ink;
   if (r1 > r0) {
     ctx.beginPath();
     path(r0, r1);
-    if (r1 === n - 1) tail(r1);
-    ctx.lineTo(r1 === n - 1 && edgeToEdge ? width : x(r1), priceBottom);
+    ctx.lineTo(x(r1), priceBottom);
     ctx.lineTo(x(r0), priceBottom);
     ctx.closePath();
     const wash = ctx.createLinearGradient(0, top, 0, priceBottom);
@@ -223,14 +218,13 @@ export function draw(canvas, view) {
     if (to <= from) continue;
     ctx.beginPath();
     path(from, to);
-    if (to === n - 1) tail(to);
     ctx.strokeStyle = stroke;
     ctx.stroke();
   }
   // The scale's labels, over the line where they sit inside the plot.
   for (const paint of later) paint();
   // The last price, marked.
-  // (Without its ring there: it would cut the line that runs on past it.)
+  // (Without its ring on a phone: the page has no surface of its own there.)
   dot(ctx, x(n - 1), py[n - 1], 3, r1 === n - 1 ? tone : colors.ink3, edgeToEdge ? undefined : colors.bg);
 
   // Time axis.
