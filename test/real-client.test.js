@@ -172,6 +172,23 @@ test("real client: insights for an unknown symbol gets the note", async () => {
   assert.match(JSON.parse(text).note, /no insights/);
 });
 
+test("real client: insights answers when Yahoo leaves out the technical outlook", async () => {
+  const result = {
+    symbol: "AAPL",
+    instrumentInfo: { valuation: { color: 0, description: "Overvalued", provider: "Trading Central" } },
+    reports: [{ id: "r1", provider: "Argus Research", reportDate: "2026-12-01T11:26:24Z", reportTitle: "t", reportType: "Stock Picks", title: "t", headHtml: "<p>t</p>" }],
+    sigDevs: [{ headline: "h", date: "2026-11-13" }],
+    secReports: [{ id: "s1", type: "Periodic Financial Reports", title: "10-K", description: "Annual report", filingDate: 1794182400000, snapshotUrl: "https://example.com/s.png", formType: "10-K", exhibits: [] }],
+  };
+  const { isError, text } = await callTool("insights", { symbol: "AAPL" }, [[/insights/, () => json({ finance: { result, error: null } })]]);
+  assert.equal(isError, false, text);
+  const out = JSON.parse(text);
+  assert.equal(out.instrumentInfo.valuation.description, "Overvalued");
+  // The library still turns Yahoo's dates into dates.
+  assert.deepEqual([out.reports[0].reportDate, out.sigDevs[0].date, out.secReports[0].filingDate], ["2026-12-01T11:26:24Z", "2026-11-13", "2026-11-09"]);
+  assert.equal("headHtml" in out.reports[0], false);
+});
+
 test("real client: trendingSymbols keeps names when one row is of an unknown kind", async () => {
   const trending = { finance: { result: [{ count: 2, quotes: [{ symbol: "AAPL" }, { symbol: "ODD" }], jobTimestamp: 1, startInterval: 1 }], error: null } };
   const { isError, text } = await callTool("trendingSymbols", {}, [

@@ -503,7 +503,7 @@ test("search, options, recommendations and insights pass their arguments", async
   ({ calls } = await call("recommendationsBySymbol", { symbols: ["AAPL", "MSFT"] }));
   assert.deepEqual(calls[0].args, [["AAPL", "MSFT"]]);
   ({ calls } = await call("insights", { symbol: "AAPL" }));
-  assert.deepEqual(calls[0].args, ["AAPL", {}]);
+  assert.deepEqual(calls[0].args, ["AAPL", {}, { validateResult: false }]);
 });
 
 test("options narrows its result and rejects unknown columns", async () => {
