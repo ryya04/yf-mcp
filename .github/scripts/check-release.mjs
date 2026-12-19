@@ -6,7 +6,7 @@
 //   node .github/scripts/check-release.mjs v0.4.0
 //
 // With no tag it checks that the files agree with each other, using the
-// version in package.json.
+// version in package.json, and skips the changelog.
 import { readFileSync } from "node:fs";
 import { TOOLS } from "../../lib/tools.js";
 
@@ -49,16 +49,20 @@ const served = TOOLS.filter(forAssistant).map((t) => t.name).sort();
 const listed = (manifest.tools ?? []).map((t) => t.name).sort();
 expect(listed.join(","), served.join(","), "mcpb/manifest.json tool names");
 
-const heading = changelog.match(new RegExp(`^## \\[${version.replace(/\./g, "\\.")}\\](.*)$`, "m"));
-if (!heading) {
-  problems.push(`CHANGELOG.md has no "## [${version}]" section`);
-} else if (tag && !/^ - \d{4}-\d{2}-\d{2}$/.test(heading[1])) {
-  // A tag publishes the release, so its changelog section needs its date.
-  problems.push(`CHANGELOG.md heading for ${version} should read "## [${version}] - YYYY-MM-DD", not "${heading[0]}"`);
+// release-please writes the section when it prepares a release, so only a
+// release (a tag) needs one. Its heading is "## [X.Y.Z](compare link) (date)";
+// a hand-written "## [X.Y.Z] - date" is accepted too.
+if (tag) {
+  const heading = changelog.match(new RegExp(`^## \\[${version.replace(/\./g, "\\.")}\\](.*)$`, "m"));
+  if (!heading) {
+    problems.push(`CHANGELOG.md has no "## [${version}]" section`);
+  } else if (!/^(\([^)]*\))? (- \d{4}-\d{2}-\d{2}|\(\d{4}-\d{2}-\d{2}\))$/.test(heading[1])) {
+    problems.push(`CHANGELOG.md heading for ${version} has no date: "${heading[0]}"`);
+  }
 }
 
 if (problems.length > 0) {
   console.error(`Release ${version} is not ready:\n- ${problems.join("\n- ")}`);
   process.exit(1);
 }
-console.log(`Release ${version}: package.json, server.json, mcpb/manifest.json and CHANGELOG.md agree.`);
+console.log(`Release ${version}: package.json, server.json and mcpb/manifest.json agree${tag ? ", and CHANGELOG.md has the section" : ""}.`);
