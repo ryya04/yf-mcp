@@ -7,7 +7,10 @@ import {
   FundamentalsTimeSeries_Types,
 } from "yahoo-finance2/modules/fundamentalsTimeSeries";
 import { errorHint, errorMessage } from "../lib/errors.js";
+import { DEFAULT_LINES } from "../lib/fundamentals.js";
 import { createMcpHandler, okResult } from "../lib/server.js";
+import { QUOTE_FIELD_NAMES } from "../lib/quote-fields.js";
+import quoteSchema from "../node_modules/yahoo-finance2/esm/src/modules/quote.schema.js";
 import { FUNDAMENTALS_MODULES, FUNDAMENTALS_TYPES, QUOTE_SUMMARY_MODULES, getToolNames } from "../lib/tools.js";
 
 async function rpc(handler, method, params = {}) {
@@ -52,6 +55,8 @@ test("lists the expected tools, all read-only", async () => {
       "search",
       "quoteSummary",
       "chart",
+      "showChart",
+      "showChartData",
       "historical",
       "options",
       "trendingSymbols",
@@ -59,6 +64,7 @@ test("lists the expected tools, all read-only", async () => {
       "recommendationsBySymbol",
       "insights",
       "fundamentalsTimeSeries",
+      "priceStats",
     ],
   );
   assert.deepEqual(tools.map((t) => t.name), getToolNames());
@@ -206,11 +212,31 @@ test("fundamentalsTimeSeries says so when Yahoo has nothing", async () => {
   const args = { statement: "financials", type: "annual", period1: "2024-01-01" };
   let { result } = await call("fundamentalsTimeSeries", { symbol: "BRK.B", ...args }, []);
   assert.deepEqual(JSON.parse(result.content[0].text), {
-    rows: [],
-    note: "Yahoo has no statement figures for this symbol and period. Check the symbol with search, or use an earlier period1. If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
+    symbol: "BRK.B",
+    statement: "financials",
+    type: "annual",
+    periods: [],
+    lines: {},
+    note:
+      "Yahoo has no statement figures for this symbol and period. Funds, ETFs and indexes have none. " +
+      "If the symbol may be wrong, check it with search, or use an earlier period1 or leave it out. " +
+      "If this is a share class, Yahoo writes it with a hyphen: try BRK-B.",
   });
+  // The fake client never fetches, so the table comes from the library's
+  // rows, which carry no currency.
   ({ result } = await call("fundamentalsTimeSeries", { symbol: "AAPL", ...args }, [{ date: "2025-09-30", netIncome: 1 }]));
-  assert.deepEqual(JSON.parse(result.content[0].text), [{ date: "2025-09-30", netIncome: 1 }]);
+  assert.deepEqual(JSON.parse(result.content[0].text), {
+    symbol: "AAPL",
+    statement: "financials",
+    type: "annual",
+    periods: ["2025-09-30"],
+    lines: { netIncome: [1] },
+    noValues: DEFAULT_LINES.financials.filter((field) => field !== "netIncome"),
+    note:
+      'Yahoo sent no totalRevenue, basicEPS, dilutedEPS, dilutedAverageShares here. For revenue and EPS history, call quoteSummary with modules ["earnings"]: ' +
+      "4 years and 4 quarters of revenue and earnings, and EPS for the last 4 quarters. " +
+      "Yahoo's currency was not available this time, and a value Yahoo reported as 0 shows as null.",
+  });
 });
 
 test("a comma-separated string is split into symbols, for every tool that takes symbols", async () => {
@@ -248,9 +274,9 @@ test("quoteSummary puts the symbol in the statement note", async () => {
 
 test("quoteSummary defaults to price and summaryDetail and drops repeats", async () => {
   let { calls } = await call("quoteSummary", { symbol: "AAPL" });
-  assert.deepEqual(calls[0].args, ["AAPL", { modules: ["price", "summaryDetail"] }]);
+  assert.deepEqual(calls[0].args, ["AAPL", { modules: ["price", "summaryDetail"] }, { validateResult: false }]);
   ({ calls } = await call("quoteSummary", { symbol: "AAPL", modules: ["assetProfile", "assetProfile"] }));
-  assert.deepEqual(calls[0].args, ["AAPL", { modules: ["assetProfile"] }]);
+  assert.deepEqual(calls[0].args, ["AAPL", { modules: ["assetProfile"] }, { validateResult: false }]);
 });
 
 test("quoteSummary cuts lists to maxItems, 20 by default", async () => {
@@ -394,7 +420,7 @@ test("the server reports its version", async () => {
     capabilities: {},
     clientInfo: { name: "t", version: "0" },
   });
-  assert.equal(init.serverInfo.version, "0.3.0");
+  assert.equal(init.serverInfo.version, "0.4.0");
 });
 
 test("screener maps screen to scrIds", async () => {
@@ -462,7 +488,11 @@ test("fundamentalsTimeSeries maps statement to module", async () => {
     type: "annual",
     period1: "2022-01-01",
   });
-  assert.deepEqual(calls[0].args, ["AAPL", { type: "annual", period1: "2022-01-01", module: "cash-flow" }]);
+  assert.deepEqual(calls[0].args.slice(0, 2), ["AAPL", { type: "annual", period1: "2022-01-01", module: "cash-flow" }]);
+  // Yahoo's own answer is read through a fetch handed to the library, and
+  // the library's result check, which rejects every trailing answer, is off.
+  assert.equal(calls[0].args[2].validateResult, false);
+  assert.equal(typeof calls[0].args[2].fetch, "function");
 });
 
 test("search, options, recommendations and insights pass their arguments", async () => {
@@ -473,7 +503,7 @@ test("search, options, recommendations and insights pass their arguments", async
   ({ calls } = await call("recommendationsBySymbol", { symbols: ["AAPL", "MSFT"] }));
   assert.deepEqual(calls[0].args, [["AAPL", "MSFT"]]);
   ({ calls } = await call("insights", { symbol: "AAPL" }));
-  assert.deepEqual(calls[0].args, ["AAPL", {}]);
+  assert.deepEqual(calls[0].args, ["AAPL", {}, { validateResult: false }]);
 });
 
 test("options narrows its result and rejects unknown columns", async () => {
@@ -637,4 +667,123 @@ test("insights says so when Yahoo has nothing, and only then", async () => {
 
 test("okResult handles Maps and BigInts", () => {
   assert.equal(okResult({ m: new Map([["a", 1n]]) }).content[0].text, '{"m":{"a":"1"}}');
+});
+
+test("the quote field names match the library's", () => {
+  assert.deepEqual([...QUOTE_FIELD_NAMES].sort(), [...quoteSchema.definitions.QuoteField.enum].sort());
+});
+
+test("quote names an unknown field and close matches, without calling Yahoo", async () => {
+  const { result, calls } = await call("quote", { symbols: "AAPL", fields: ["regularMarketPrice", "exDividendDate", "pegRatio"] });
+  assert.equal(result.isError, true);
+  assert.equal(calls.length, 0);
+  const text = result.content[0].text;
+  assert.match(text, /Not quote fields: "exDividendDate" \(close: [^)]*dividendDate[^)]*\); "pegRatio"/);
+  assert.match(text, /quoteSummary, modules defaultKeyStatistics and summaryDetail/);
+  assert.doesNotMatch(text, /"regularMarketPrice"/);
+});
+
+test("quote says when prices are in pence and removes impossible zeros", async () => {
+  const shel = live({ symbol: "SHEL.L", currency: "GBp", regularMarketPrice: 3591.5, marketCap: 201601531904 });
+  const tnx = live({ symbol: "^TNX", currency: "USD", regularMarketPrice: 4.883, regularMarketOpen: 0, regularMarketDayHigh: 0, regularMarketDayLow: 0, fiftyTwoWeekLow: 0, fiftyTwoWeekHigh: 5.364, regularMarketVolume: 0 });
+  const flat = live({ symbol: "ZERO", currency: "USD", regularMarketPrice: 0, regularMarketDayLow: 0 });
+  const { result } = await call("quote", { symbols: ["SHEL.L", "^TNX", "ZERO"] }, [shel, tnx, flat]);
+  const [a, b, c] = JSON.parse(result.content[0].text);
+  assert.equal(
+    a.note,
+    "Prices are in pence (GBp): divide by 100 for GBP. marketCap is in GBP, and per-share figures such as EPS may not be in pence.",
+  );
+  assert.equal(a.regularMarketPrice, 3591.5);
+  assert.equal(b.note, "Yahoo has no day range or 52-week low for this symbol (it sent 0, removed here). Use chart for open, high and low.");
+  for (const key of ["regularMarketOpen", "regularMarketDayHigh", "regularMarketDayLow", "fiftyTwoWeekLow"]) assert.equal(key in b, false, key);
+  assert.equal(b.fiftyTwoWeekHigh, 5.364);
+  assert.equal(b.regularMarketVolume, 0);
+  // With no price above zero, a zero low may be true.
+  assert.equal(c.regularMarketDayLow, 0);
+  assert.equal(c.note, undefined);
+  // The note comes even when the fields asked for leave the currency out.
+  const only = await call("quote", { symbols: "SHEL.L", fields: ["regularMarketPrice"] }, [shel]);
+  assert.match(JSON.parse(only.result.content[0].text)[0].note, /pence/);
+});
+
+test("quoteSummary flags pence and removes impossible zeros", async () => {
+  const value = {
+    price: { symbol: "SHEL.L", exchange: "LSE", marketState: "CLOSED", currency: "GBp", regularMarketPrice: 3591.5 },
+    summaryDetail: { previousClose: 3600, open: 0, dayHigh: 0, dayLow: 0, fiftyTwoWeekLow: 0, bid: 0 },
+  };
+  const { result } = await call("quoteSummary", { symbol: "SHEL.L" }, value);
+  const out = JSON.parse(result.content[0].text);
+  assert.deepEqual(out.summaryDetail, { previousClose: 3600, bid: 0 });
+  assert.match(out.note, /^Yahoo has no day range or 52-week low/);
+  assert.match(out.note, /Prices are in pence \(GBp\).*forwardPE and priceToBook in defaultKeyStatistics, can be 100 times too large/);
+});
+
+test("search leaves out companies with no symbol and names them", async () => {
+  const priv = [{ name: "SVB Financial Group", isYahooFinance: false }, { name: "SVB Financial Services", isYahooFinance: false }];
+  let { result } = await call("search", { query: "SVB Financial" }, { quotes: priv, news: [] });
+  assert.deepEqual(JSON.parse(result.content[0].text), {
+    quotes: [],
+    news: [],
+    note: "No listed symbol matches. Yahoo knows these only as private or unlisted companies: SVB Financial Group, SVB Financial Services. A delisted company has no symbol either.",
+  });
+  ({ result } = await call("search", { query: "Toyota" }, { quotes: [{ symbol: "TM", shortname: "Toyota" }, ...priv], news: [] }));
+  assert.deepEqual(JSON.parse(result.content[0].text), { quotes: [{ symbol: "TM", shortname: "Toyota" }], news: [] });
+  ({ result } = await call("search", { query: "zzzz" }, { quotes: [], news: [] }));
+  assert.match(JSON.parse(result.content[0].text).note, /^No symbol matches/);
+});
+
+test("search explains Yahoo's refusal of non-Latin text", async () => {
+  const { result } = await call("search", { query: "トヨタ自動車" }, () => {
+    throw Object.assign(new Error("Invalid Search Query"), { name: "BadRequestError" });
+  });
+  assert.equal(result.isError, true);
+  assert.match(result.content[0].text, /Invalid Search Query\. Yahoo search takes Latin-script text only/);
+});
+
+test("options says when the symbol has none or the date is not an expiry", async () => {
+  const quote = { regularMarketPrice: 100 };
+  let { result } = await call("options", { symbol: "7203.T" }, { underlyingSymbol: "7203.T", quote, expirationDates: [], options: [] });
+  assert.equal(JSON.parse(result.content[0].text).note, "Yahoo lists no options for this symbol.");
+  const expirationDates = [new Date("2027-01-08"), new Date("2027-01-15"), new Date("2027-01-22"), new Date("2027-02-19")];
+  const empty = { underlyingSymbol: "SPY", quote, expirationDates, options: [{ expirationDate: new Date("2027-01-16"), calls: [], puts: [] }] };
+  ({ result } = await call("options", { symbol: "SPY", date: "2027-01-16", strikeWindowPct: 1 }, empty));
+  assert.equal(
+    JSON.parse(result.content[0].text).note,
+    "No contracts expire on 2027-01-16. The nearest expiry dates are 2027-01-15 and 2027-01-22; pass one from expirationDates.",
+  );
+  const listed = { ...empty, options: [{ expirationDate: new Date("2027-01-15"), calls: [{ strike: 100 }], puts: [] }] };
+  ({ result } = await call("options", { symbol: "SPY", date: "2027-01-15" }, listed));
+  assert.equal(JSON.parse(result.content[0].text).note, undefined);
+});
+
+test("historical keeps the adjusted close, and weekly and monthly tables fold in Yahoo's extra row for now", async () => {
+  const day = (iso, close, extra = {}) => ({ date: new Date(iso), open: close, high: close, low: close, close, volume: 1, ...extra });
+  let { result } = await call("historical", { symbol: "KO", period1: "2025-11-25" }, [day("2025-11-25T14:30:00Z", 72.61, { adjClose: 70.339 })]);
+  let out = JSON.parse(result.content[0].text);
+  assert.deepEqual(out.columns, ["date", "open", "high", "low", "close", "volume", "adjclose"]);
+  assert.equal(out.rows[0][6], 70.339);
+  const months = [day("2026-11-01T04:00:00Z", 1), day("2026-12-01T05:00:00Z", 2), day("2026-12-30T21:39:52Z", 3)];
+  ({ result } = await call("historical", { symbol: "^GSPC", period1: "2026-11-01", interval: "1mo" }, months));
+  out = JSON.parse(result.content[0].text);
+  assert.equal(out.rows.length, 2);
+  // The month's row has the latest close; the rest of it is the month's.
+  assert.deepEqual(out.rows[1], ["2026-12-01T05:00:00Z", 2, 3, 2, 3, 1]);
+  ({ result } = await call("chart", { symbol: "^GSPC", period1: "2026-11-01", interval: "1mo" }, { meta: {}, quotes: months }));
+  out = JSON.parse(result.content[0].text);
+  assert.deepEqual(
+    out.rows.map((r) => r[0]),
+    ["2026-11-01T04:00:00Z", "2026-12-01T05:00:00Z"],
+  );
+  assert.equal(out.rows[1][4], 3);
+  const weeks = [day("2026-11-29T15:00:00Z", 1), day("2026-12-06T15:00:00Z", 2), day("2026-12-11T06:45:03Z", 3)];
+  ({ result } = await call("chart", { symbol: "^N225", period1: "2026-11-16", interval: "1wk" }, { meta: {}, quotes: weeks }));
+  out = JSON.parse(result.content[0].text);
+  assert.equal(out.rows.length, 2);
+  assert.equal(out.rows[1][4], 3);
+  // Daily bars are never dropped, and a full week apart is a real bar.
+  ({ result } = await call("chart", { symbol: "X", period1: "2026-11-16" }, { meta: {}, quotes: weeks }));
+  assert.equal(JSON.parse(result.content[0].text).rows.length, 3);
+  const full = [day("2026-11-29T15:00:00Z", 1), day("2026-12-06T15:00:00Z", 2)];
+  ({ result } = await call("chart", { symbol: "X", period1: "2026-11-16", interval: "1wk" }, { meta: {}, quotes: full }));
+  assert.equal(JSON.parse(result.content[0].text).rows.length, 2);
 });

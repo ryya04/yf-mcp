@@ -75,16 +75,16 @@ created trusted publisher configuration expires if it is not used for a successf
 publish within two days. So the first version goes to npm by hand, and the trusted
 publisher is added just before the second release.
 
-1. Set the release date in `CHANGELOG.md`: `## [0.3.0] - Unreleased` becomes
-   `## [0.3.0] - YYYY-MM-DD`. Merge that to `main`.
+1. Set the release date in `CHANGELOG.md`: `## [0.4.0] - Unreleased` becomes
+   `## [0.4.0] - YYYY-MM-DD`. Merge that to `main`.
 2. From a fresh clone of `main`, with Node 22 or later and npm 10 or later:
 
    ```
    git clone https://github.com/ryya04/yf-mcp && cd yf-mcp
    npm ci
    npm test
-   node .github/scripts/check-release.mjs v0.3.0
-   npm pack --dry-run          # expect 11 files, about 20 kB
+   node .github/scripts/check-release.mjs v0.4.0
+   npm pack --dry-run          # expect 18 files, about 85 kB
    npm login
    npm publish                 # asks for your 2FA code
    ```
@@ -94,11 +94,11 @@ publisher is added just before the second release.
 3. Tag the same commit and push the tag:
 
    ```
-   git tag -a v0.3.0 -m v0.3.0
-   git push origin v0.3.0
+   git tag -a v0.4.0 -m v0.4.0
+   git push origin v0.4.0
    ```
 
-   The workflow sees 0.3.0 is already on npm and skips that step, then publishes the
+   The workflow sees 0.4.0 is already on npm and skips that step, then publishes the
    Docker image, the bundle, the GitHub release and the MCP Registry entry.
 4. Do one-time setup steps 7 (container visibility) now. Check the results as
    described under [After a release](#after-a-release).
@@ -107,34 +107,34 @@ publisher is added just before the second release.
 
 ## Every later release
 
-1. Pick the version. While the version is 0.x, bump the minor version (0.3 → 0.4)
+1. Pick the version. While the version is 0.x, bump the minor version (0.4 → 0.5)
    when an existing caller would see different output, and the patch version
    otherwise.
 2. Write the version into all four places, and refresh the lockfile:
 
    ```
-   npm version 0.3.1 --no-git-tag-version   # package.json and package-lock.json
+   npm version 0.4.1 --no-git-tag-version   # package.json and package-lock.json
    ```
 
    then edit `"version"` in `server.json` (twice: the server and its npm package) and
    in `mcpb/manifest.json`, and give the changelog section its heading
-   `## [0.3.1] - YYYY-MM-DD`, with the link at the bottom of the file.
-3. `node .github/scripts/check-release.mjs v0.3.1` must pass. Open a pull request,
+   `## [0.4.1] - YYYY-MM-DD`, with the link at the bottom of the file.
+3. `node .github/scripts/check-release.mjs v0.4.1` must pass. Open a pull request,
    merge it once CI is green.
-4. If this is the first release after 0.3.0, do one-time setup step 5 (trusted
+4. If this is the first release after 0.4.0, do one-time setup step 5 (trusted
    publisher) now, then step 6 after the workflow succeeds.
 5. Tag the merge commit on `main` and push the tag:
 
    ```
    git checkout main && git pull
-   git tag -a v0.3.1 -m v0.3.1
-   git push origin v0.3.1
+   git tag -a v0.4.1 -m v0.4.1
+   git push origin v0.4.1
    ```
 
    If the `npm` environment has a required reviewer, approve the run in the Actions
    tab.
 
-A prerelease (`v0.4.0-rc.1`) publishes to npm under the `next` dist-tag, gets only
+A prerelease (`v0.5.0-rc.1`) publishes to npm under the `next` dist-tag, gets only
 its own Docker tag, and is marked as a prerelease on GitHub.
 
 ## After a release

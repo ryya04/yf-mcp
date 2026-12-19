@@ -6,11 +6,13 @@ All notable changes to yf-mcp are recorded here. The format follows
 0.x, a minor release (0.3 to 0.4) can change what existing callers get back; those
 changes are listed under **Breaking** in each release.
 
-No version before 0.3.0 was published as a package. 0.2.0 is the version the server
+No version before 0.4.0 was published as a package. 0.2.0 is the version the server
 reported to clients from 7 to 13 December 2026; it is reconstructed here from the git
-history so the breaking changes in 0.3.0 have something to be measured against.
+history so the breaking changes in 0.4.0 have something to be measured against. The
+server reported 0.3.0 for part of 13 December 2026 and 0.4.0 after that, both
+unpublished; everything since 0.2.0 is listed under 0.4.0.
 
-## [0.3.0] - Unreleased
+## [0.4.0] - Unreleased
 
 The first release published to npm, as a Docker image and to the MCP Registry. Most
 of the changes make results say when something is missing instead of leaving it out
@@ -42,10 +44,48 @@ These change what a caller gets back without changing its call.
 - `fundamentalsTimeSeries` returns an object with a `note` when Yahoo has no figures
   for the symbol and period, instead of a bare empty list.
 - The HTTP health check (`?check=`) answers a symbol without a quote with an error
-  row and status 200, instead of a 502 for the whole check.
+  row and status 200, instead of a 502 for the whole check. An empty or overlong
+  `?check=` is a 400.
+- `fundamentalsTimeSeries` returns one table, `{symbol, statement, type, currency,
+  periods, lines}`, with periods newest first and each line named once, instead of a
+  list of objects with over a hundred keys each. Only key lines come back unless
+  `fields` names others or is `"all"`. A value Yahoo reports as 0 stays 0, and `null`
+  means Yahoo has no value. `statement` and `period1` are optional, and
+  `maxPeriods` defaults to 8.
+- Quote rows and `quoteSummary` can carry a `note` about units (London prices in
+  pence, market cap in pounds; likewise Johannesburg and Tel Aviv). Open, high, low
+  and 52-week low that Yahoo sends as 0 next to a price above 0, as for Treasury
+  yield indices, are removed with a `note`.
+- `quote` rejects unknown names in `fields`, with close matches.
+- `search` drops rows without a symbol, such as private companies.
+- `chart` and `historical` fold Yahoo's extra row for "now" into the week, month or
+  quarter bar it belongs to, instead of repeating the last period. `historical` gains
+  an `adjclose` column, and `maxRows` defaults to 300, so a year of daily bars keeps
+  its first day.
+- A network failure is reported as `NetworkError: Could not reach Yahoo (...)` rather
+  than `TypeError: fetch failed`, and a call that would have hung ends with
+  `TimeoutError` after 20 seconds.
 
 ### Added
 
+- `showChart`: an interactive price chart shown in the conversation through the MCP
+  Apps extension, with ranges, volume, dividends and splits, drag to measure, and a
+  phone layout. The assistant gets a summary of about 350 characters; the price rows
+  go to the chart only. Over stdio, it is hidden from clients that cannot show it.
+- `priceStats`: total and price return, annualised return and volatility, maximum
+  drawdown, best and worst day, moving averages, and beta and correlation against a
+  benchmark, for 1 to 10 symbols, computed on the server.
+- `fundamentalsTimeSeries` reads trailing twelve months (`type: "trailing"`), which
+  failed for every symbol before, and suggests close matches for unknown line names.
+- Coping with Yahoo: a session Yahoo rejects is replaced and the call retried once;
+  10-second timeouts per request with retries for network errors and 5xx; one
+  20-second deadline per tool call (`YF_MCP_DEADLINE_MS`); at most 4 requests to
+  Yahoo at once (`YF_MCP_CONCURRENCY`).
+- A live canary (`npm run canary`) that checks the README's promises against real
+  Yahoo, run nightly by a workflow, and a test that holds each tool's output under a
+  size ceiling published in the README.
+- The server instructions list the symbol forms Yahoo uses (`BRK-B`, `7203.T`,
+  `^GSPC`, `EURJPY=X`, `BTC-USD`, `CL=F`).
 - Published as the npm package `yf-mcp`, so `npx -y yf-mcp` installs the locked,
   released code without Git.
 - A multi-arch (amd64, arm64) Docker image on `ghcr.io/ryya04/yf-mcp`, and a Claude
@@ -63,6 +103,8 @@ These change what a caller gets back without changing its call.
 
 ### Changed
 
+- Tool descriptions say which fields are percentages and which are fractions (for
+  example `dividendYield`).
 - `engines` accepts Node 22, 24 and 26 (it was 22 only). On Vercel this selects the
   newest of them.
 - The server reads its version from `package.json`.
@@ -77,6 +119,16 @@ These change what a caller gets back without changing its call.
   one line with its status, never passed on whole.
 - Rate-limit errors are recognised with or without a status code, and a rejected
   session gets its own hint.
+- One field the library doesn't expect no longer fails a whole `quoteSummary`,
+  `screener` or `insights` response. `insights` works again after Yahoo stopped
+  sending the technical outlook.
+- The session crumb no longer appears in logs, library log lines go to stderr instead
+  of stdout, and the library no longer calls the npm registry on its own.
+- `options` says when a date is not an expiry or a symbol has no options, instead of
+  returning an empty chain; a search in a non-Latin script gets an error that asks
+  for the English name.
+- `showChart`'s summary no longer lets the assistant claim the chart was shown in
+  apps that cannot show it.
 
 ## [0.2.0] - 2026-12-12
 
@@ -118,5 +170,5 @@ until 0.3.0.
 The first deployment (19 November 2026) served yahoo-finance2's built-in MCP tools
 from one Vercel function behind a secret path, with dependencies unpinned.
 
-[0.3.0]: https://github.com/ryya04/yf-mcp/compare/163bc06...v0.3.0
+[0.4.0]: https://github.com/ryya04/yf-mcp/compare/163bc06...v0.4.0
 [0.2.0]: https://github.com/ryya04/yf-mcp/commits/163bc06

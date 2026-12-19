@@ -1,6 +1,6 @@
 # Contributing to yf-mcp
 
-Thanks for helping. yf-mcp is small on purpose: eleven read-only tools, three runtime
+Thanks for helping. yf-mcp is small on purpose: thirteen read-only tools, three runtime
 dependencies, and a test for every behaviour an agent relies on. The bar for a
 change is that an agent using the server never gets a wrong number, a silent gap,
 or an error it can't act on, and never pays tokens for data it didn't need.

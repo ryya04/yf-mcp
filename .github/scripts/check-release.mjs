@@ -3,7 +3,7 @@
 // published: the tag, package.json, server.json (MCP Registry), the bundle
 // manifest (mcpb/manifest.json) and CHANGELOG.md.
 //
-//   node .github/scripts/check-release.mjs v0.3.0
+//   node .github/scripts/check-release.mjs v0.4.0
 //
 // With no tag it checks that the files agree with each other, using the
 // version in package.json.
@@ -42,8 +42,10 @@ for (const p of npmPackages) {
 }
 
 // The bundle manifest lists the tools for stores to show; it must name the
-// tools the server really registers.
-const served = TOOLS.map((t) => t.name).sort();
+// tools the server really registers for the assistant. A tool only the chart
+// widget calls (visibility ["app"]) is left out.
+const forAssistant = (t) => !t.ui?.visibility || t.ui.visibility.includes("model");
+const served = TOOLS.filter(forAssistant).map((t) => t.name).sort();
 const listed = (manifest.tools ?? []).map((t) => t.name).sort();
 expect(listed.join(","), served.join(","), "mcpb/manifest.json tool names");
 

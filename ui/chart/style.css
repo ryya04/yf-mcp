@@ -1,0 +1,436 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  background: transparent;
+}
+body {
+  font-family: var(--yf-font);
+  font-size: var(--yf-text-md);
+  line-height: 1.4;
+  color: var(--yf-ink);
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+}
+button {
+  font: inherit;
+  color: inherit;
+}
+
+#app {
+  display: flex;
+  flex-direction: column;
+  gap: var(--yf-3);
+  padding: var(--yf-2) var(--yf-1);
+  min-width: 0;
+}
+/* The host fixed the height (full screen): fill it. */
+html.fill,
+html.fill body {
+  height: 100%;
+}
+html.fill #app {
+  height: 100%;
+  padding: var(--yf-4);
+  background: var(--yf-bg);
+}
+html.fill #plot {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 200px;
+}
+
+/* Header */
+header {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: var(--yf-1) var(--yf-3);
+  align-items: start;
+}
+/* The name, then a line of facts: symbol, exchange, market value, currency. */
+.title {
+  min-width: 0;
+  /* Room for both lines before they are known, so nothing moves later. */
+  min-height: calc(var(--yf-text-md) * 1.4 + var(--yf-text-sm) * 1.4);
+}
+#name {
+  font-weight: var(--yf-weight-strong);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+#facts {
+  font-size: var(--yf-text-sm);
+  color: var(--yf-ink-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.quote {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--yf-2);
+  /* The price line and the change line, before they are known. */
+  min-height: calc(var(--yf-text-lg) * 1.25 + var(--yf-text-md) * 1.4);
+}
+#price {
+  flex-basis: 100%;
+  font-size: var(--yf-text-lg);
+  font-weight: var(--yf-weight-strong);
+  line-height: 1.25;
+  letter-spacing: -0.01em;
+}
+#change {
+  font-weight: var(--yf-weight-strong);
+  white-space: nowrap;
+}
+#change[data-dir="1"] {
+  color: var(--yf-up);
+}
+#change[data-dir="-1"] {
+  color: var(--yf-down);
+}
+#span,
+#extended {
+  font-size: var(--yf-text-sm);
+  color: var(--yf-ink-3);
+}
+#extended:empty {
+  display: none;
+}
+
+/* Controls: plain text buttons; the active one gets a quiet fill. */
+.tools {
+  display: flex;
+  align-items: center;
+  gap: var(--yf-1);
+  /* As tall as its buttons before they appear. */
+  min-height: 32px;
+}
+#ranges {
+  display: flex;
+  gap: 2px;
+}
+/* One row at any width: it scrolls sideways before it wraps. */
+#ranges {
+  margin: 0 calc(var(--yf-1) * -1);
+  padding: var(--yf-1);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+#ranges .btn {
+  flex: none;
+}
+.btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  min-height: 32px;
+  min-width: 36px;
+  padding: 0 var(--yf-2);
+  border-radius: var(--yf-radius);
+  font-size: var(--yf-text-sm);
+  color: var(--yf-ink-2);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color var(--yf-fade), color var(--yf-fade);
+}
+.btn:hover {
+  color: var(--yf-ink);
+}
+.btn[aria-pressed="true"] {
+  background: var(--yf-wash);
+  color: var(--yf-ink);
+  font-weight: var(--yf-weight-strong);
+}
+.btn:focus-visible,
+#plot:focus-visible {
+  outline: 2px solid var(--yf-ring);
+  outline-offset: 1px;
+}
+.btn.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  width: 32px;
+}
+.btn svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+@media (forced-colors: active) {
+  .btn[aria-pressed="true"] {
+    outline: 1px solid CanvasText;
+  }
+}
+
+/* Plot */
+#plot {
+  position: relative;
+  height: 300px;
+  border-radius: var(--yf-radius);
+  touch-action: pan-y;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: crosshair;
+}
+#plot canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  transition: opacity var(--yf-fade);
+}
+#app.is-loading #plot canvas {
+  opacity: 0.4;
+}
+#message {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--yf-2);
+  padding: var(--yf-4);
+  text-align: center;
+  color: var(--yf-ink-2);
+}
+#message[hidden],
+#tip[hidden],
+[hidden] {
+  display: none !important;
+}
+#notice {
+  display: flex;
+  align-items: center;
+  gap: var(--yf-2);
+  font-size: var(--yf-text-sm);
+  color: var(--yf-ink-2);
+}
+#message .btn,
+#notice .btn {
+  background: var(--yf-wash);
+  color: var(--yf-ink);
+}
+
+/* Tooltip */
+#tip {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  pointer-events: none;
+  min-width: 132px;
+  max-width: 220px;
+  padding: var(--yf-2) var(--yf-3);
+  border-radius: var(--yf-radius);
+  background: var(--yf-bg);
+  box-shadow:
+    0 0 0 1px var(--yf-hairline),
+    0 4px 16px rgba(0, 0, 0, 0.12);
+  font-size: var(--yf-text-sm);
+}
+#tip .when {
+  color: var(--yf-ink-2);
+  margin-bottom: var(--yf-1);
+  white-space: nowrap;
+}
+/* A measured change: the figure first, then the stretch it covers. */
+#tip .delta {
+  font-size: var(--yf-text-md);
+  font-weight: var(--yf-weight-strong);
+  white-space: nowrap;
+}
+#tip .delta[data-dir="1"] {
+  color: var(--yf-up);
+}
+#tip .delta[data-dir="-1"] {
+  color: var(--yf-down);
+}
+#tip.measure {
+  min-width: 0;
+}
+#tip.measure .when {
+  margin-bottom: 0;
+}
+#tip:not(.measure) .delta,
+#tip.measure dl {
+  display: none;
+}
+#tip dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 2px var(--yf-3);
+  margin: 0;
+}
+#tip dt {
+  color: var(--yf-ink-2);
+}
+#tip dd {
+  margin: 0;
+  text-align: right;
+  font-weight: var(--yf-weight-strong);
+  white-space: nowrap;
+}
+
+/* Today's figures: label over value, four to a row. */
+#stats {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--yf-3) var(--yf-4);
+  margin: 0;
+  padding-top: var(--yf-3);
+  border-top: 1px solid var(--yf-hairline);
+  min-height: calc((var(--yf-text-sm) + var(--yf-text-md)) * 2.8 + var(--yf-3) * 2 + 1px);
+}
+#stats:empty {
+  border-color: transparent;
+}
+#stats dt {
+  font-size: var(--yf-text-sm);
+  line-height: 1.4;
+  color: var(--yf-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#stats dd {
+  margin: 0;
+  font-size: var(--yf-text-md);
+  line-height: 1.4;
+  min-height: calc(var(--yf-text-md) * 1.4);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+footer {
+  font-size: var(--yf-text-sm);
+  color: var(--yf-ink-3);
+  min-height: calc(var(--yf-text-sm) * 1.4);
+}
+
+/* Colour probes: the canvas reads its colours from these. */
+.probe {
+  position: absolute;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
+.sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* A phone. The plot runs the full width with its scale inside it (draw.js,
+   COMPACT_BELOW), the ranges sit under it as one row of equal pills, and the
+   figures are a short list, label left and value right. */
+@media (max-width: 479px) {
+  #app {
+    gap: var(--yf-2);
+    padding: var(--yf-1) 0;
+  }
+  /* The heading has the same three lines on every range, so the plot does
+     not move when one is chosen: the price, the change with what it spans,
+     and a line for trading after the close, which is kept when it is empty.
+     Neither of the last two wraps. */
+  .quote {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: baseline;
+    gap: 0 var(--yf-2);
+    min-height: 0;
+  }
+  #price,
+  #extended {
+    grid-column: 1 / -1;
+  }
+  #span,
+  #extended {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  #change {
+    min-height: calc(var(--yf-text-md) * 1.4);
+  }
+  #extended,
+  #extended:empty {
+    display: block;
+    min-height: calc(var(--yf-text-sm) * 1.4);
+  }
+  /* The plot runs edge to edge; what is read keeps a margin. */
+  header,
+  #notice,
+  footer {
+    padding-inline: var(--yf-4);
+  }
+  #stats {
+    margin-inline: var(--yf-4);
+  }
+  #plot {
+    height: 220px;
+    border-radius: 0;
+  }
+  #ranges {
+    order: 1;
+    gap: 0;
+    margin: 0;
+    padding: 0 var(--yf-2);
+    overflow: visible;
+  }
+  #ranges .btn {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 36px;
+    padding: 0;
+    border-radius: 999px;
+  }
+  #notice {
+    order: 1;
+  }
+  #stats {
+    order: 2;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    margin-top: 0;
+    gap: var(--yf-2) var(--yf-6);
+    padding-top: var(--yf-3);
+    min-height: calc(var(--yf-text-md) * 5.6 + var(--yf-2) * 3 + var(--yf-3) + 1px);
+  }
+  #stats > div {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    gap: var(--yf-2);
+    min-width: 0;
+  }
+  #stats dt {
+    flex: 0 1 auto;
+  }
+  #stats dd {
+    flex: none;
+    min-height: 0;
+  }
+  footer {
+    order: 3;
+    padding-top: var(--yf-1);
+  }
+}

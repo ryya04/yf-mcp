@@ -1,6 +1,6 @@
 name: Release
 
-# Runs when a version tag such as v0.3.0 is pushed. See RELEASING.md for the
+# Runs when a version tag such as v0.4.0 is pushed. See RELEASING.md for the
 # one-time setup on npm and GitHub, and for the order of the first release.
 on:
   push:
@@ -97,7 +97,7 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ghcr.io/${{ github.repository }}
-          # 0.3.0, 0.3 and latest; a prerelease gets only its own tag.
+          # 0.4.0, 0.4 and latest; a prerelease gets only its own tag.
           tags: |
             type=semver,pattern={{version}}
             type=semver,pattern={{major}}.{{minor}}

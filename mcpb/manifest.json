@@ -2,9 +2,9 @@
   "manifest_version": "0.3",
   "name": "yf-mcp",
   "display_name": "Yahoo Finance (yf-mcp)",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Read-only Yahoo Finance data: quotes, price history, fundamentals, options, screeners, news.",
-  "long_description": "Gives Claude read-only access to Yahoo Finance through eleven tools: quotes, symbol search, company summaries, price history, option chains, trending symbols, screeners, similar symbols, insights and statement figures over time. Results are compact JSON, say when data is missing or cut, and errors say what to do next. Data comes from Yahoo Finance's public endpoints, may be delayed or missing, and is not investment advice. Not affiliated with Yahoo.",
+  "long_description": "Gives Claude read-only access to Yahoo Finance through thirteen tools: quotes, symbol search, company summaries, price history, an interactive price chart, option chains, trending symbols, screeners, similar symbols, insights, statement figures over time, and return and risk figures computed from daily prices. Results are compact JSON, say when data is missing or cut, and errors say what to do next. Data comes from Yahoo Finance's public endpoints, may be delayed or missing, and is not investment advice. Not affiliated with Yahoo.",
   "author": {
     "name": "ryya04",
     "url": "https://github.com/ryya04"
@@ -29,13 +29,15 @@
     { "name": "search", "description": "Symbols matching a name or ticker, with news" },
     { "name": "quoteSummary", "description": "Profile, statistics, earnings, holders and analyst trends" },
     { "name": "chart", "description": "Price history at any interval, with dividends and splits" },
+    { "name": "showChart", "description": "An interactive price chart shown in the conversation" },
     { "name": "historical", "description": "Daily, weekly or monthly prices, dividends or splits" },
     { "name": "options", "description": "Option chain for one expiry" },
     { "name": "trendingSymbols", "description": "Trending symbols in a region, with name and price" },
     { "name": "screener", "description": "One of Yahoo's ready-made screens" },
     { "name": "recommendationsBySymbol", "description": "Similar symbols" },
     { "name": "insights", "description": "Outlook, valuation, reports and developments" },
-    { "name": "fundamentalsTimeSeries", "description": "Statement figures over time" }
+    { "name": "fundamentalsTimeSeries", "description": "Statement figures over time" },
+    { "name": "priceStats", "description": "Return, risk, moving averages, beta and correlation" }
   ],
   "keywords": ["finance", "stocks", "market data", "yahoo finance", "options", "fundamentals"],
   "license": "MIT",
