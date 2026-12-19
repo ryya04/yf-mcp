@@ -1,5 +1,11 @@
 # yf-mcp
 
+[![CI](https://github.com/ryya04/yf-mcp/actions/workflows/ci.yml/badge.svg)](https://github.com/ryya04/yf-mcp/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+<!-- After the first npm release, uncomment:
+[![npm](https://img.shields.io/npm/v/yf-mcp)](https://www.npmjs.com/package/yf-mcp)
+-->
+
 A small [MCP](https://modelcontextprotocol.io) server that gives AI assistants
 (Claude and others) read-only access to Yahoo Finance market data. It uses
 [yahoo-finance2](https://github.com/gadicc/yahoo-finance2) to fetch the data and the
@@ -284,32 +290,87 @@ check.
 
 ## Run locally
 
-Needs Node.js 22. Your MCP client starts the server itself, so there is nothing to
-deploy and nothing to keep running.
+Needs Node.js 22 or later. Your MCP client starts the server itself, so there is
+nothing to deploy and nothing to keep running. Requests to Yahoo go out from your own
+connection, which Yahoo rate-limits less than cloud servers.
+
+> **Not on npm yet.** The Docker image and the Claude Desktop bundle are published
+> with each release, but the npm package `yf-mcp` is not yet. Until it is, replace
+> `yf-mcp` with `github:ryya04/yf-mcp` in the commands below (`npx -y
+> github:ryya04/yf-mcp`). That form needs Git, and it resolves dependencies itself
+> rather than from `package-lock.json`.
 
 **Claude Code:**
 
 ```
-claude mcp add yahoo-finance -- npx -y github:ryya04/yf-mcp
+claude mcp add --scope user yahoo-finance -- npx -y yf-mcp
 ```
 
-**Claude Desktop** and other clients that read an `mcpServers` config:
+**Claude Desktop:** download `yf-mcp-<version>.mcpb` from the
+[latest release](https://github.com/ryya04/yf-mcp/releases/latest) and open it with
+Claude Desktop, which shows an install dialog. The bundle carries its dependencies and
+runs on the Node.js that ships with Claude Desktop. Or add the server to
+`claude_desktop_config.json` (macOS: `~/Library/Application Support/Claude/`,
+Windows: `%APPDATA%\Claude\`) and restart Claude Desktop:
 
 ```json
 {
   "mcpServers": {
     "yahoo-finance": {
       "command": "npx",
-      "args": ["-y", "github:ryya04/yf-mcp"]
+      "args": ["-y", "yf-mcp"]
     }
   }
 }
 ```
 
-Requests to Yahoo go out from your own connection, which Yahoo rate-limits less than
-cloud servers. `npx` needs Git installed to fetch from GitHub, and it resolves the
-dependencies itself rather than from `package-lock.json`. For the exact pinned versions,
-clone the repo, run `npm ci`, and point your client at `node /path/to/yf-mcp/bin/yf-mcp.js`.
+The same `mcpServers` entry works in other clients that read one, such as Cursor
+(`~/.cursor/mcp.json`) and Gemini CLI (`~/.gemini/settings.json`).
+
+**VS Code:** add to `.vscode/mcp.json` in a workspace to share it with your team, or
+run **MCP: Open User Configuration** from the Command Palette for all workspaces:
+
+```json
+{
+  "servers": {
+    "yahoo-finance": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "yf-mcp"]
+    }
+  }
+}
+```
+
+**GitHub Copilot CLI:** add to `~/.copilot/mcp-config.json` for all workspaces,
+or to `.mcp.json` at a workspace root to share it with your team:
+
+```json
+{
+  "mcpServers": {
+    "yahoo-finance": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "yf-mcp"],
+      "tools": ["*"]
+    }
+  }
+}
+```
+
+**Codex CLI:**
+
+```
+codex mcp add yahoo-finance -- npx -y yf-mcp
+```
+
+`npx -y yf-mcp` runs the newest release. To stay on one version, write
+`yf-mcp@0.4.0` instead. Releases are published from GitHub Actions with npm
+provenance (from 0.4.1 on), and their changes are listed in
+[CHANGELOG.md](CHANGELOG.md). The package pins its three direct dependencies exactly,
+but npm resolves their own dependencies at install time. For the exact versions in
+`package-lock.json`, clone the repo, run `npm ci`, and point your client at
+`node /path/to/yf-mcp/bin/yf-mcp.js`.
 
 ## How access works
 
@@ -324,6 +385,12 @@ On Docker or Node the path is `/mcp/<MCP_SECRET>` instead. Any other path, or a 
 secret, returns 404. Treat the full URL like a password: anyone who has it can use your server.
 
 ## Deploy to Vercel
+
+[![Deploy with Vercel](https://vercel.com/button)](https://vercel.com/new/clone?repository-url=https%3A%2F%2Fgithub.com%2Fryya04%2Fyf-mcp&project-name=yf-mcp&repository-name=yf-mcp&env=MCP_SECRET&envDescription=A%20long%20random%20string%2C%20for%20example%20from%20openssl%20rand%20-hex%2032.%20It%20becomes%20part%20of%20your%20server%27s%20URL.)
+
+The button copies this repo to your GitHub account, asks for `MCP_SECRET` and
+deploys. Your copy doesn't follow this repo's updates; pull them in yourself. To set
+it up by hand instead:
 
 1. Fork or clone this repo and import it as a new project on [Vercel](https://vercel.com).
 2. Generate a long random secret:
@@ -344,14 +411,22 @@ Once the repo is connected to Vercel, every push to `main` deploys to production
 
 ## Self-host with Docker or Node
 
-**Docker:**
+**Docker**, with the published image (linux/amd64 and linux/arm64, from the first
+release on):
+
+```
+docker run -p 3000:3000 -e MCP_SECRET=<MCP_SECRET> ghcr.io/ryya04/yf-mcp:0.4
+```
+
+`:0.4` follows patch releases of 0.4; `:0.4.0` pins one release and `:latest` follows
+every release. Or build it from a clone:
 
 ```
 docker build -t yf-mcp .
 docker run -p 3000:3000 -e MCP_SECRET=<MCP_SECRET> yf-mcp
 ```
 
-**Node 22**, from a clone:
+**Node 22 or later**, from a clone:
 
 ```
 npm ci
@@ -369,8 +444,20 @@ the secret is in the URL.
 
 ## Connect it
 
-In Claude, add a custom connector with the full URL of your hosted server. Other MCP clients that
-support Streamable HTTP work the same way.
+Use the full URL of your hosted server, `https://<host>/api/mcp/<MCP_SECRET>` on
+Vercel or `https://<host>/mcp/<MCP_SECRET>` on Docker and Node.
+
+- **Claude:** add a custom connector with the URL.
+- **Claude Code:** `claude mcp add --transport http yahoo-finance <URL>`
+- **Codex CLI:** `codex mcp add yahoo-finance --url <URL>`
+- **VS Code:** a `servers` entry with `"type": "http"` and `"url": "<URL>"`, in the
+  files named under [Run locally](#run-locally).
+- **GitHub Copilot CLI:** an `mcpServers` entry with `"type": "http"` and
+  `"url": "<URL>"`, in the files named under [Run locally](#run-locally).
+
+Other clients that support Streamable HTTP work the same way. The URL contains the
+secret, so it ends up in the client's configuration file; see
+[SECURITY.md](SECURITY.md) for what the secret does and doesn't protect.
 
 ## When Yahoo misbehaves
 
@@ -418,9 +505,15 @@ The code is in [`lib/resilience.js`](lib/resilience.js) and [`lib/client.js`](li
 - **The client can't connect.** Use the full URL including `/api/mcp/` (Vercel) or
   `/mcp/` (Docker and Node), and make sure the client supports Streamable HTTP.
 - **A local client shows no tools.** Check that `node --version` is 22 or later, then
-  run `npx -y github:ryya04/yf-mcp --help` in a terminal to see any install error.
+  run `npx -y yf-mcp --help` (before the first release, `npx -y
+  github:ryya04/yf-mcp --help`) in a terminal to see any install error. GUI apps
+  may not see the `npx` on your shell's `PATH`; if so, use the full path from
+  `which npx` as the `command`.
 
 ## Security
+
+[SECURITY.md](SECURITY.md) says how to report a vulnerability privately and what the
+secret path does and doesn't protect. In short:
 
 - Vercel's request logs, and most hosts' and proxies' logs, record the path, so anyone who can see the project's logs can
   see the secret. Keep the project to people you trust.
@@ -436,8 +529,9 @@ npm ci
 npm test
 ```
 
-Requires Node.js 22. The three dependencies (yahoo-finance2, the MCP SDK and zod) are
-pinned to exact versions and `package-lock.json` is committed, so a redeploy always
+Requires Node.js 22 or later; CI tests on 22, and the release workflow on 22, 24 and
+26. [CONTRIBUTING.md](CONTRIBUTING.md) explains how the tests are written. The three
+dependencies (yahoo-finance2, the MCP SDK and zod) are pinned to exact versions and `package-lock.json` is committed, so a redeploy always
 builds the same code. The two development dependencies (esbuild and the MCP Apps SDK)
 build and preview the chart, and a test rebuilds it; the server does not load them. CI
 runs the tests on pushes to `main` and on every pull request.
@@ -452,8 +546,10 @@ Dependabot opens a pull request each week when dependencies have new versions (o
 the three the server runs on, one for the development ones), and each month for GitHub
 Actions. The Docker image uses `node:22-alpine`, which picks up
 the latest Node 22 release on every build; moving to a new Node major is a deliberate
-change to the Dockerfile, `package.json` and CI together. Merge it once CI passes; with Vercel connected, that
-merge deploys. To upgrade by hand, run `npm install <package>@<version>` and the tests.
+change to the Dockerfile, `engines` in `package.json` and CI together (Vercel runs the
+newest major that `engines` allows). Merge a Dependabot pull request once CI passes;
+with Vercel connected, that merge deploys. To upgrade by hand, run
+`npm install <package>@<version>` and the tests.
 
 The `quoteSummary` module and `fundamentalsTimeSeries` lists in `lib/tools.js`, and
 the statement line names in `lib/fundamentals.js`, are copied from yahoo-finance2. If
