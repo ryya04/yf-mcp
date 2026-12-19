@@ -366,7 +366,7 @@ codex mcp add yahoo-finance -- npx -y yf-mcp
 
 `npx -y yf-mcp` runs the newest release. To stay on one version, write
 `yf-mcp@0.4.0` instead. Releases are published from GitHub Actions with npm
-provenance (from 0.4.1 on), and their changes are listed in
+provenance (all but the first npm version), and their changes are listed in
 [CHANGELOG.md](CHANGELOG.md). The package pins its three direct dependencies exactly,
 but npm resolves their own dependencies at install time. For the exact versions in
 `package-lock.json`, clone the repo, run `npm ci`, and point your client at
