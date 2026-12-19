@@ -17,7 +17,7 @@ then:
 4. packs the Claude Desktop bundle `yf-mcp-X.Y.Z.mcpb` and its SHA-256;
 5. creates the GitHub release with that version's changelog section and the bundle
    attached;
-6. publishes `server.json` to the MCP Registry, logging in with the workflow's GitHub
+6. publishes `server.json` to the MCP Registry (not for a prerelease), logging in with the workflow's GitHub
    OIDC identity.
 
 Each job has only the permissions it needs: `id-token: write` for the npm and
@@ -135,7 +135,8 @@ publisher is added just before the second release.
    tab.
 
 A prerelease (`v0.5.0-rc.1`) publishes to npm under the `next` dist-tag, gets only
-its own Docker tag, and is marked as a prerelease on GitHub.
+its own Docker tag, is marked as a prerelease on GitHub, and is not published to the
+MCP Registry, which would otherwise list it as the latest version.
 
 ## After a release
 

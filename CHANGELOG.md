@@ -86,8 +86,9 @@ These change what a caller gets back without changing its call.
   size ceiling published in the README.
 - The server instructions list the symbol forms Yahoo uses (`BRK-B`, `7203.T`,
   `^GSPC`, `EURJPY=X`, `BTC-USD`, `CL=F`).
-- Published as the npm package `yf-mcp`, so `npx -y yf-mcp` installs the locked,
-  released code without Git.
+- Published as the npm package `yf-mcp`, so `npx -y yf-mcp` installs the released
+  code without Git. Its three direct dependencies are pinned exactly; npm resolves
+  theirs at install time.
 - A multi-arch (amd64, arm64) Docker image on `ghcr.io/ryya04/yf-mcp`, and a Claude
   Desktop bundle (`.mcpb`) attached to each GitHub release.
 - An MCP Registry entry (`server.json`) as `io.github.ryya04/yf-mcp`.

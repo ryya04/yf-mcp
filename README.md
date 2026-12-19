@@ -327,7 +327,22 @@ Windows: `%APPDATA%\Claude\`) and restart Claude Desktop:
 The same `mcpServers` entry works in other clients that read one, such as Cursor
 (`~/.cursor/mcp.json`) and Gemini CLI (`~/.gemini/settings.json`).
 
-**VS Code (GitHub Copilot):** add to `~/.copilot/mcp-config.json` for all workspaces,
+**VS Code:** add to `.vscode/mcp.json` in a workspace to share it with your team, or
+run **MCP: Open User Configuration** from the Command Palette for all workspaces:
+
+```json
+{
+  "servers": {
+    "yahoo-finance": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "yf-mcp"]
+    }
+  }
+}
+```
+
+**GitHub Copilot CLI:** add to `~/.copilot/mcp-config.json` for all workspaces,
 or to `.mcp.json` at a workspace root to share it with your team:
 
 ```json
@@ -435,7 +450,9 @@ Vercel or `https://<host>/mcp/<MCP_SECRET>` on Docker and Node.
 - **Claude:** add a custom connector with the URL.
 - **Claude Code:** `claude mcp add --transport http yahoo-finance <URL>`
 - **Codex CLI:** `codex mcp add yahoo-finance --url <URL>`
-- **VS Code (GitHub Copilot):** an `mcpServers` entry with `"type": "http"` and
+- **VS Code:** a `servers` entry with `"type": "http"` and `"url": "<URL>"`, in the
+  files named under [Run locally](#run-locally).
+- **GitHub Copilot CLI:** an `mcpServers` entry with `"type": "http"` and
   `"url": "<URL>"`, in the files named under [Run locally](#run-locally).
 
 Other clients that support Streamable HTTP work the same way. The URL contains the

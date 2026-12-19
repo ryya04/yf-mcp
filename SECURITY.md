@@ -29,9 +29,9 @@ whatever your MCP client does with the results.
 Run by an MCP client on your own computer, the server opens no network port. It
 speaks only to the client that started it, and makes outbound HTTPS requests to
 Yahoo Finance. Your queries (the symbols and searches the assistant sends) go to
-Yahoo from your own connection. yf-mcp itself sends no telemetry. The
-yahoo-finance2 library it uses can also contact the npm registry to check for a
-newer version of itself when it reports a response it could not validate.
+Yahoo from your own connection. yf-mcp sends no telemetry, and it turns off the
+yahoo-finance2 library's own check for a newer version, so it contacts nothing but
+Yahoo.
 
 ### Hosted use (Vercel, Docker, Node): the secret in the URL
 
