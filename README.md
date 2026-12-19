@@ -294,8 +294,8 @@ Needs Node.js 22 or later. Your MCP client starts the server itself, so there is
 nothing to deploy and nothing to keep running. Requests to Yahoo go out from your own
 connection, which Yahoo rate-limits less than cloud servers.
 
-> **Before the first release.** The npm package `yf-mcp`, the Docker image and the
-> Claude Desktop bundle exist only once 0.4.0 is published. Until then, replace
+> **Not on npm yet.** The Docker image and the Claude Desktop bundle are published
+> with each release, but the npm package `yf-mcp` is not yet. Until it is, replace
 > `yf-mcp` with `github:ryya04/yf-mcp` in the commands below (`npx -y
 > github:ryya04/yf-mcp`). That form needs Git, and it resolves dependencies itself
 > rather than from `package-lock.json`.

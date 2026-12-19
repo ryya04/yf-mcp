@@ -25,9 +25,28 @@ registry jobs, `packages: write` for the Docker job, `contents: write` only for 
 job that creates the release. Third-party actions are pinned to commit SHAs, and
 Dependabot keeps them current.
 
+## Releasing without npm
+
+npm publishing is switched off until the repository variable `NPM_PUBLISH` is set to
+`true` (Settings → Secrets and variables → Actions → Variables). While it is unset,
+a tag runs the tests and checks, then publishes the Docker image, the Claude Desktop
+bundle and the GitHub release. The npm job and the MCP Registry job, whose entry
+points at the npm package, show as skipped.
+
+For such a release, only step 4 of the setup below (protect release tags) is needed
+first. Set the date in `CHANGELOG.md`, merge it, tag the merge commit on `main` and
+push the tag, as in [Every later release](#every-later-release), then do setup step 7.
+
+To start publishing to npm, do setup steps 1 to 3, publish the current version by
+hand as in [The first release](#the-first-release) (from that version's tag rather
+than `main`, and without tagging again), then set `NPM_PUBLISH` to `true`. The next
+tag publishes to npm through the workflow, and the MCP Registry entry with it.
+
 ## One-time setup
 
-Do these once, in this order. Steps 1 to 4 must be done before the first tag.
+Do these once, in this order. Steps 1 to 4 must be done before the first tag that
+publishes to npm; see [Releasing without npm](#releasing-without-npm) for releases
+before that.
 
 1. **npm account.** Create one at npmjs.com if needed and turn on two-factor
    authentication (an authenticator app or security key). Check the name is still
@@ -69,6 +88,9 @@ The MCP Registry needs no setup: the namespace `io.github.ryya04` is granted to
 workflows in repositories owned by `ryya04` through GitHub OIDC.
 
 ## The first release
+
+These steps are for the first version published to npm. Set `NPM_PUBLISH` to `true`
+before pushing its tag.
 
 Trusted publishing cannot be configured before the package exists, and a newly
 created trusted publisher configuration expires if it is not used for a successful

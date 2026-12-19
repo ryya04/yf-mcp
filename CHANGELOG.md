@@ -14,8 +14,9 @@ unpublished; everything since 0.2.0 is listed under 0.4.0.
 
 ## [0.4.0] - Unreleased
 
-The first release published to npm, as a Docker image and to the MCP Registry. Most
-of the changes make results say when something is missing instead of leaving it out
+The first release, published as a Docker image and a Claude Desktop bundle. The npm
+package and the MCP Registry entry are ready and follow in a later release. Most of
+the changes make results say when something is missing instead of leaving it out
 quietly.
 
 ### Breaking
@@ -86,15 +87,16 @@ These change what a caller gets back without changing its call.
   size ceiling published in the README.
 - The server instructions list the symbol forms Yahoo uses (`BRK-B`, `7203.T`,
   `^GSPC`, `EURJPY=X`, `BTC-USD`, `CL=F`).
-- Published as the npm package `yf-mcp`, so `npx -y yf-mcp` installs the released
-  code without Git. Its three direct dependencies are pinned exactly; npm resolves
-  theirs at install time.
+- Ready to publish as the npm package `yf-mcp`, so that `npx -y yf-mcp` installs the
+  released code without Git. Until it is on npm, `npx -y github:ryya04/yf-mcp` runs
+  the same code from GitHub.
 - A multi-arch (amd64, arm64) Docker image on `ghcr.io/ryya04/yf-mcp`, and a Claude
   Desktop bundle (`.mcpb`) attached to each GitHub release.
-- An MCP Registry entry (`server.json`) as `io.github.ryya04/yf-mcp`.
+- An MCP Registry entry (`server.json`) as `io.github.ryya04/yf-mcp`, published along
+  with the npm package.
 - A release workflow that tests on Node 22, 24 and 26, checks that every published
   version number agrees, and publishes to npm with provenance through npm trusted
-  publishing.
+  publishing once the repository variable `NPM_PUBLISH` is `true`.
 - `CONTRIBUTING.md`, `SECURITY.md`, `RELEASING.md`, issue and pull request templates.
 - Notes and errors for missing data now name the next call: unknown-symbol errors
   point to `search`, a share class written with a dot (`BRK.B`) points to the hyphen

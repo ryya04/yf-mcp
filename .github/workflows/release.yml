@@ -41,6 +41,11 @@ jobs:
   npm:
     name: Publish to npm
     needs: check
+    # Off until the repository variable NPM_PUBLISH is "true" (Settings →
+    # Secrets and variables → Actions → Variables). Without it, a release
+    # publishes the Docker image, the bundle and the GitHub release only; the
+    # MCP Registry entry, which points at the npm package, is skipped too.
+    if: ${{ vars.NPM_PUBLISH == 'true' }}
     runs-on: ubuntu-latest
     # Must match the environment name in the package's trusted publisher
     # settings on npmjs.com. Protection rules on it (required reviewers, tag
@@ -159,6 +164,8 @@ jobs:
   github-release:
     name: Create the GitHub release
     needs: [npm, docker, bundle]
+    # Runs when npm published or was switched off, never when it failed.
+    if: ${{ !cancelled() && needs.docker.result == 'success' && needs.bundle.result == 'success' && (needs.npm.result == 'success' || needs.npm.result == 'skipped') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
