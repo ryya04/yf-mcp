@@ -14,6 +14,13 @@ history so the breaking changes in 0.4.0 have something to be measured against. 
 server reported 0.3.0 for part of 13 December 2026 and 0.4.0 after that, both
 unpublished; everything since 0.2.0 is listed under 0.4.0.
 
+## [0.4.1](https://github.com/ryya04/yf-mcp/compare/v0.4.0...v0.4.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **showChart:** keep the summary under its 400-character limit ([#33](https://github.com/ryya04/yf-mcp/issues/33)) ([01b3bbc](https://github.com/ryya04/yf-mcp/commit/01b3bbcf5c5a27af2129b2cbb251016d9052a077))
+
 ## [0.4.0](https://github.com/ryya04/yf-mcp/compare/v0.3.0...v0.4.0) (2026-12-22)
 
 
