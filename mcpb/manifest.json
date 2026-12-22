@@ -21,29 +21,83 @@
     "entry_point": "bin/yf-mcp.js",
     "mcp_config": {
       "command": "node",
-      "args": ["${__dirname}/bin/yf-mcp.js"]
+      "args": [
+        "${__dirname}/bin/yf-mcp.js"
+      ]
     }
   },
   "tools": [
-    { "name": "quote", "description": "Latest price and market data for up to 50 symbols" },
-    { "name": "search", "description": "Symbols matching a name or ticker, with news" },
-    { "name": "quoteSummary", "description": "Profile, statistics, earnings, holders and analyst trends" },
-    { "name": "chart", "description": "Price history at any interval, with dividends and splits" },
-    { "name": "showChart", "description": "An interactive price chart shown in the conversation" },
-    { "name": "historical", "description": "Daily, weekly or monthly prices, dividends or splits" },
-    { "name": "options", "description": "Option chain for one expiry" },
-    { "name": "trendingSymbols", "description": "Trending symbols in a region, with name and price" },
-    { "name": "screener", "description": "One of Yahoo's ready-made screens" },
-    { "name": "recommendationsBySymbol", "description": "Similar symbols" },
-    { "name": "insights", "description": "Outlook, valuation, reports and developments" },
-    { "name": "fundamentalsTimeSeries", "description": "Statement figures over time" },
-    { "name": "priceStats", "description": "Return, risk, moving averages, beta and correlation" }
+    {
+      "name": "quote",
+      "description": "Latest price and market data for up to 50 symbols"
+    },
+    {
+      "name": "search",
+      "description": "Symbols matching a name or ticker, with news"
+    },
+    {
+      "name": "quoteSummary",
+      "description": "Profile, statistics, earnings, holders and analyst trends"
+    },
+    {
+      "name": "chart",
+      "description": "Price history at any interval, with dividends and splits"
+    },
+    {
+      "name": "showChart",
+      "description": "An interactive price chart shown in the conversation"
+    },
+    {
+      "name": "historical",
+      "description": "Daily, weekly or monthly prices, dividends or splits"
+    },
+    {
+      "name": "options",
+      "description": "Option chain for one expiry"
+    },
+    {
+      "name": "trendingSymbols",
+      "description": "Trending symbols in a region, with name and price"
+    },
+    {
+      "name": "screener",
+      "description": "One of Yahoo's ready-made screens"
+    },
+    {
+      "name": "recommendationsBySymbol",
+      "description": "Similar symbols"
+    },
+    {
+      "name": "insights",
+      "description": "Outlook, valuation, reports and developments"
+    },
+    {
+      "name": "fundamentalsTimeSeries",
+      "description": "Statement figures over time"
+    },
+    {
+      "name": "priceStats",
+      "description": "Return, risk, moving averages, beta and correlation"
+    }
   ],
-  "keywords": ["finance", "stocks", "market data", "yahoo finance", "options", "fundamentals"],
+  "keywords": [
+    "finance",
+    "stocks",
+    "market data",
+    "yahoo finance",
+    "options",
+    "fundamentals"
+  ],
   "license": "MIT",
-  "privacy_policies": ["https://legal.yahoo.com/us/en/yahoo/privacy/index.html"],
+  "privacy_policies": [
+    "https://legal.yahoo.com/us/en/yahoo/privacy/index.html"
+  ],
   "compatibility": {
-    "platforms": ["darwin", "win32", "linux"],
+    "platforms": [
+      "darwin",
+      "win32",
+      "linux"
+    ],
     "runtimes": {
       "node": ">=22.0.0"
     }
