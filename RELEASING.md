@@ -1,69 +1,100 @@
 # Releasing yf-mcp
 
-A release is one pushed tag, `vX.Y.Z`. [`.github/workflows/release.yml`](.github/workflows/release.yml)
-then:
+Releases are automated with [release-please](https://github.com/googleapis/release-please).
+Nobody edits a version number or the changelog by hand.
 
-1. runs the tests on Node 22, 24 and 26, and
-   [`.github/scripts/check-release.mjs`](.github/scripts/check-release.mjs), which
-   refuses the release unless the tag, `package.json`, `server.json`,
-   `mcpb/manifest.json` and a dated `CHANGELOG.md` section all name the same version;
-2. publishes the npm package with npm trusted publishing (no npm token is stored
-   anywhere) and a provenance attestation, skipping this step if that version is
-   already on npm;
-3. builds the Docker image for linux/amd64 and linux/arm64, pushes it to
-   `ghcr.io/ryya04/yf-mcp` as `X.Y.Z`, `X.Y` and `latest` (a prerelease gets only its
-   own tag), with build provenance and an SBOM, then starts the pushed image and
-   lists its tools;
-4. packs the Claude Desktop bundle `yf-mcp-X.Y.Z.mcpb` and its SHA-256;
-5. creates the GitHub release with that version's changelog section and the bundle
-   attached;
-6. publishes `server.json` to the MCP Registry (not for a prerelease), logging in with the workflow's GitHub
-   OIDC identity.
+1. Every pull request is squash-merged with a [Conventional Commits](https://www.conventionalcommits.org/)
+   title (`fix(quote): ...`, `feat: ...`, `feat!: ...`). The
+   [PR title check](.github/workflows/pr-title.yml) enforces it.
+2. On each push to `main`, [`.github/workflows/release.yml`](.github/workflows/release.yml)
+   runs release-please, which keeps one pull request open, titled
+   `chore(main): release X.Y.Z`. It works out the next version from the commits since
+   the last release, writes it into `package.json`, `package-lock.json`,
+   `server.json` (twice) and `mcpb/manifest.json`, and adds the `CHANGELOG.md`
+   section. While the version is 0.x, a `!` (breaking) commit bumps the minor
+   version (0.4 → 0.5), and `feat:` and `fix:` bump the patch version. `docs:`,
+   `test:`, `ci:`, `build:` and `chore:` commits don't cause a release.
+3. **To release, merge that pull request.** release-please tags the merge commit
+   `vX.Y.Z` and creates the GitHub release with the changelog section. The same
+   workflow run then:
+   1. runs the tests on Node 22, 24 and 26, and
+      [`.github/scripts/check-release.mjs`](.github/scripts/check-release.mjs), which
+      refuses the release unless the tag, `package.json`, `server.json` and
+      `mcpb/manifest.json` name the same version and `CHANGELOG.md` has a dated
+      section for it;
+   2. publishes the npm package with npm trusted publishing (no npm token is stored
+      anywhere) and a provenance attestation, skipping this step if that version is
+      already on npm. Only when the repository variable `NPM_PUBLISH` is `true`; see
+      [Publishing to npm](#publishing-to-npm);
+   3. builds the Docker image for linux/amd64 and linux/arm64, pushes it to
+      `ghcr.io/ryya04/yf-mcp` as `X.Y.Z`, `X.Y` and `latest` (a prerelease gets only
+      its own tag), with build provenance and an SBOM, then starts the pushed image
+      and lists its tools;
+   4. packs the Claude Desktop bundle `yf-mcp-X.Y.Z.mcpb` and its SHA-256, and
+      attaches both to the GitHub release;
+   5. publishes `server.json` to the MCP Registry, logging in with the workflow's
+      GitHub OIDC identity. Only after an npm publish, and never for a prerelease.
 
-Each job has only the permissions it needs: `id-token: write` for the npm and
-registry jobs, `packages: write` for the Docker job, `contents: write` only for the
-job that creates the release. Third-party actions are pinned to commit SHAs, and
+Until you merge the release pull request, nothing is published; it just keeps
+growing as more changes land on `main`. A push of a `vX.Y.Z` tag by hand runs the
+same publishing jobs, for a release made outside release-please.
+
+Each job has only the permissions it needs: `contents: write` and
+`pull-requests: write` for release-please, `id-token: write` for the npm and
+registry jobs, `packages: write` for the Docker job, and `contents: write` for the job
+that attaches the bundle. Third-party actions are pinned to commit SHAs, and
 Dependabot keeps them current.
-
-## Releasing without npm
-
-npm publishing is switched off until the repository variable `NPM_PUBLISH` is set to
-`true` (Settings → Secrets and variables → Actions → Variables). While it is unset,
-a tag runs the tests and checks, then publishes the Docker image, the Claude Desktop
-bundle and the GitHub release. The npm job and the MCP Registry job, whose entry
-points at the npm package, show as skipped.
-
-For such a release, only step 4 of the setup below (protect release tags) is needed
-first. Set the date in `CHANGELOG.md`, merge it, tag the merge commit on `main` and
-push the tag, as in [Every later release](#every-later-release), then do setup step 7.
-
-To start publishing to npm, do setup steps 1 to 3, publish the current version by
-hand as in [The first release](#the-first-release) (from that version's tag rather
-than `main`, and without tagging again), then set `NPM_PUBLISH` to `true`. The next
-tag publishes to npm through the workflow, and the MCP Registry entry with it.
 
 ## One-time setup
 
-Do these once, in this order. Steps 1 to 4 must be done before the first tag that
-publishes to npm; see [Releasing without npm](#releasing-without-npm) for releases
-before that.
+1. **Let Actions open pull requests.** Settings → Actions → General → Workflow
+   permissions → tick *Allow GitHub Actions to create and approve pull requests*.
+   Without it release-please cannot open its pull request.
+2. **Squash merging with the title.** Settings → General → Pull Requests: allow
+   *squash merging* only, with the default commit message *Pull request title* (or
+   *title and description*). Then the title the check enforces is the commit
+   release-please reads.
+3. **Container visibility.** After the first release, open the `yf-mcp` package under
+   your GitHub profile's Packages tab. If it is private, Package settings → Change
+   visibility → Public, so `docker pull` works without logging in.
 
-1. **npm account.** Create one at npmjs.com if needed and turn on two-factor
-   authentication (an authenticator app or security key). Check the name is still
-   free: `npm view yf-mcp` should answer 404.
-2. **First publish by hand.** npm only lets you set up trusted publishing for a
-   package that already exists, so the first version is published from your own
-   machine. See [The first release](#the-first-release) below.
-3. **GitHub environment `npm`.** Repository Settings → Environments → New
-   environment → `npm`. Under *Deployment branches and tags*, choose *Selected
-   branches and tags* and add the tag rule `v*`. Optionally add yourself as a
-   required reviewer, so every npm publish waits for your click.
-4. **Protect release tags.** Settings → Rules → Rulesets → New tag ruleset, target
-   `v*`, restrict creation, update and deletion to yourself (or to maintainers).
-   Anyone who can push a `v*` tag can publish.
-5. **Trusted publisher on npm**, when you are about to release the second version
-   (see why under [The first release](#the-first-release)). On npmjs.com: the package
-   → Settings → Trusted publishing → GitHub Actions, and enter exactly:
+The release pull request is opened with the workflow's own token, so GitHub doesn't
+run CI on it. That is expected: it only changes version numbers and the changelog,
+and the release run tests the tagged commit on three Node versions before publishing.
+
+## Publishing to npm
+
+npm publishing is off until the repository variable `NPM_PUBLISH` is `true`
+(Settings → Secrets and variables → Actions → Variables). While it is unset, a
+release publishes the Docker image, the Claude Desktop bundle and the GitHub
+release, and the npm and MCP Registry jobs show as skipped. To switch npm on, once:
+
+1. **npm account.** Create one at npmjs.com and turn on two-factor authentication (an
+   authenticator app or security key). Check the name is still free: `npm view yf-mcp`
+   should answer 404.
+2. **Publish the latest release by hand.** npm only lets you set up trusted
+   publishing for a package that already exists. With Node 22 or later and npm 10 or
+   later, replacing `X.Y.Z` with the latest release:
+
+   ```
+   git clone --branch vX.Y.Z https://github.com/ryya04/yf-mcp && cd yf-mcp
+   npm ci
+   npm test
+   node .github/scripts/check-release.mjs vX.Y.Z
+   npm pack --dry-run          # expect 18 files, about 85 kB
+   npm login
+   npm publish                 # asks for your 2FA code
+   ```
+
+   This version has no provenance attestation, because it was not built in CI. Every
+   later version does.
+3. **GitHub environment `npm`.** Settings → Environments → New environment → `npm`.
+   Under *Deployment branches and tags*, choose *Selected branches and tags* and add
+   the branch `main` (release-please releases run there) and the tag rule `v*`.
+   Optionally add yourself as a required reviewer, so every npm publish waits for
+   your click in the Actions tab.
+4. **Trusted publisher on npm.** On npmjs.com: the package → Settings → Trusted
+   publishing → GitHub Actions, and enter exactly:
 
    | Field | Value |
    | --- | --- |
@@ -76,89 +107,27 @@ before that.
    Or from a terminal with npm 11.15 or later:
    `npm trust github yf-mcp --repo ryya04/yf-mcp --file release.yml --env npm --allow-publish`.
    npm does not check these values when you save them; a typo shows up as an
-   authentication error (ENEEDAUTH) in the workflow.
+   authentication error (ENEEDAUTH) in the workflow. Do this shortly before the next
+   release: a new configuration that is never used may expire.
+5. **Set `NPM_PUBLISH` to `true`.** The next release publishes to npm and the MCP
+   Registry from the workflow.
 6. **Stop token publishing.** Once the workflow has published once: the package →
    Settings → Publishing access → *Require two-factor authentication and disallow
    tokens*. Trusted publishing keeps working; leaked tokens no longer can.
-7. **Container visibility.** After the first workflow run, open the `yf-mcp` package
-   under your GitHub profile's Packages tab. If it is private, Package settings →
-   Change visibility → Public, so `docker pull` works without logging in.
+7. In `README.md`, uncomment the npm badge, and remove the note that says the package
+   is not on npm yet.
 
 The MCP Registry needs no setup: the namespace `io.github.ryya04` is granted to
 workflows in repositories owned by `ryya04` through GitHub OIDC.
 
-## The first release
-
-These steps are for the first version published to npm. Set `NPM_PUBLISH` to `true`
-before pushing its tag.
-
-Trusted publishing cannot be configured before the package exists, and a newly
-created trusted publisher configuration expires if it is not used for a successful
-publish within two days. So the first version goes to npm by hand, and the trusted
-publisher is added just before the second release.
-
-1. Set the release date in `CHANGELOG.md`: `## [0.4.0] - Unreleased` becomes
-   `## [0.4.0] - YYYY-MM-DD`. Merge that to `main`.
-2. From a fresh clone of `main`, with Node 22 or later and npm 10 or later:
-
-   ```
-   git clone https://github.com/ryya04/yf-mcp && cd yf-mcp
-   npm ci
-   npm test
-   node .github/scripts/check-release.mjs v0.4.0
-   npm pack --dry-run          # expect 18 files, about 85 kB
-   npm login
-   npm publish                 # asks for your 2FA code
-   ```
-
-   This version has no provenance attestation, because it was not built in CI. Every
-   later version does.
-3. Tag the same commit and push the tag:
-
-   ```
-   git tag -a v0.4.0 -m v0.4.0
-   git push origin v0.4.0
-   ```
-
-   The workflow sees 0.4.0 is already on npm and skips that step, then publishes the
-   Docker image, the bundle, the GitHub release and the MCP Registry entry.
-4. Do one-time setup steps 7 (container visibility) now. Check the results as
-   described under [After a release](#after-a-release).
-5. In `README.md`, uncomment the npm badge, and remove the GitHub-install fallback
-   lines that say they are only needed until the first release.
-
-## Every later release
-
-1. Pick the version. While the version is 0.x, bump the minor version (0.4 → 0.5)
-   when an existing caller would see different output, and the patch version
-   otherwise.
-2. Write the version into all four places, and refresh the lockfile:
-
-   ```
-   npm version 0.4.1 --no-git-tag-version   # package.json and package-lock.json
-   ```
-
-   then edit `"version"` in `server.json` (twice: the server and its npm package) and
-   in `mcpb/manifest.json`, and give the changelog section its heading
-   `## [0.4.1] - YYYY-MM-DD`, with the link at the bottom of the file.
-3. `node .github/scripts/check-release.mjs v0.4.1` must pass. Open a pull request,
-   merge it once CI is green.
-4. If this is the first release after 0.4.0, do one-time setup step 5 (trusted
-   publisher) now, then step 6 after the workflow succeeds.
-5. Tag the merge commit on `main` and push the tag:
-
-   ```
-   git checkout main && git pull
-   git tag -a v0.4.1 -m v0.4.1
-   git push origin v0.4.1
-   ```
-
-   If the `npm` environment has a required reviewer, approve the run in the Actions
-   tab.
+## Prereleases and choosing a version
 
 A prerelease (`v0.5.0-rc.1`) publishes to npm under the `next` dist-tag, gets only
 its own Docker tag, is marked as a prerelease on GitHub, and is not published to the
-MCP Registry, which would otherwise list it as the latest version.
+MCP Registry, which would otherwise list it as the latest version. To make one, or
+to release a version other than the one release-please proposes, put
+`Release-As: 0.5.0-rc.1` in the body of a commit on `main`; the release pull request
+then proposes that version.
 
 ## After a release
 
@@ -176,6 +145,10 @@ MCP Registry, which would otherwise list it as the latest version.
 
 The workflow is safe to re-run from the Actions tab: the npm step skips a version
 that is already published, and the other jobs only push what the tag describes.
+
+- **No release pull request appears.** Check setup step 1 (Actions may open pull
+  requests), and that the commits since the last release include a `feat:` or
+  `fix:`; other types don't cause a release.
 
 - **npm: ENEEDAUTH or 404 on publish.** The trusted publisher settings don't match
   the workflow: check the user, repository, `release.yml` and the `npm` environment,

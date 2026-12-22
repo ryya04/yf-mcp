@@ -1,9 +1,14 @@
 name: Release
 
-# Runs when a version tag such as v0.4.0 is pushed. See RELEASING.md for the
-# one-time setup on npm and GitHub, and for the order of the first release.
+# On every push to main, release-please keeps a release pull request up to date:
+# the next version, worked out from the conventional commit messages since the
+# last release, written into package.json, package-lock.json, server.json,
+# mcpb/manifest.json and CHANGELOG.md. Merging that pull request tags the
+# release and creates the GitHub release, and the jobs below publish it.
+# Pushing a version tag by hand (v0.4.0) also publishes. See RELEASING.md.
 on:
   push:
+    branches: [main]
     tags: ["v[0-9]+.[0-9]+.[0-9]+*"]
 
 # Every job asks for exactly the permissions it needs.
@@ -13,13 +18,43 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  TAG: ${{ github.ref_name }}
-
 jobs:
+  release:
+    name: Release pull request and tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # tag and create the GitHub release
+      pull-requests: write # open and update the release pull request
+    outputs:
+      # The tag to publish, or empty when this push released nothing.
+      tag: ${{ steps.tag.outputs.tag }}
+    steps:
+      - id: rp
+        if: github.ref_type == 'branch'
+        uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json
+      - id: tag
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          CREATED: ${{ steps.rp.outputs.release_created }}
+          RP_TAG: ${{ steps.rp.outputs.tag_name }}
+        run: |
+          if [ "$REF_TYPE" = tag ]; then
+            echo "tag=$REF_NAME" >> "$GITHUB_OUTPUT"
+          elif [ "$CREATED" = true ]; then
+            echo "tag=$RP_TAG" >> "$GITHUB_OUTPUT"
+          fi
+
   check:
     name: Test on Node ${{ matrix.node }}
+    needs: release
+    if: needs.release.outputs.tag != ''
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
     permissions:
       contents: read
     strategy:
@@ -28,6 +63,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.TAG }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -40,13 +76,15 @@ jobs:
 
   npm:
     name: Publish to npm
-    needs: check
+    needs: [release, check]
     # Off until the repository variable NPM_PUBLISH is "true" (Settings →
     # Secrets and variables → Actions → Variables). Without it, a release
     # publishes the Docker image, the bundle and the GitHub release only; the
     # MCP Registry entry, which points at the npm package, is skipped too.
     if: ${{ vars.NPM_PUBLISH == 'true' }}
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
     # Must match the environment name in the package's trusted publisher
     # settings on npmjs.com. Protection rules on it (required reviewers, tag
     # rules) are set in the repository settings.
@@ -57,6 +95,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.TAG }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -82,14 +121,17 @@ jobs:
 
   docker:
     name: Publish the Docker image to ghcr.io
-    needs: check
+    needs: [release, check]
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
     permissions:
       contents: read
       packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.TAG }}
           persist-credentials: false
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -103,9 +145,13 @@ jobs:
         with:
           images: ghcr.io/${{ github.repository }}
           # 0.4.0, 0.4 and latest; a prerelease gets only its own tag.
+          # The version comes from TAG, since a release made by release-please
+          # runs on a push to main, not on the tag.
+          flavor: latest=false
           tags: |
-            type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{version}},value=${{ env.TAG }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ env.TAG }}
+            type=raw,value=latest,enable=${{ !contains(env.TAG, '-') }}
           labels: |
             io.modelcontextprotocol.server.name=io.github.${{ github.repository }}
       - id: build
@@ -133,13 +179,16 @@ jobs:
 
   bundle:
     name: Build the Claude Desktop bundle (.mcpb)
-    needs: check
+    needs: [release, check]
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
     permissions:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.TAG }}
           persist-credentials: false
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -163,15 +212,18 @@ jobs:
 
   github-release:
     name: Create the GitHub release
-    needs: [npm, docker, bundle]
+    needs: [release, npm, docker, bundle]
     # Runs when npm published or was switched off, never when it failed.
     if: ${{ !cancelled() && needs.docker.result == 'success' && needs.bundle.result == 'success' && (needs.npm.result == 'success' || needs.npm.result == 'skipped') }}
     runs-on: ubuntu-latest
+    env:
+      TAG: ${{ needs.release.outputs.tag }}
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.TAG }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -189,24 +241,31 @@ jobs:
           ' CHANGELOG.md > build/notes.md
           prerelease=""
           case "$version" in *-*) prerelease="--prerelease" ;; esac
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes-file build/notes.md $prerelease \
-            build/yf-mcp-*.mcpb build/yf-mcp-*.mcpb.sha256
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            # release-please already created it with the changelog section.
+            gh release upload "$TAG" --clobber build/yf-mcp-*.mcpb build/yf-mcp-*.mcpb.sha256
+          else
+            gh release create "$TAG" --verify-tag --title "$TAG" --notes-file build/notes.md $prerelease \
+              build/yf-mcp-*.mcpb build/yf-mcp-*.mcpb.sha256
+          fi
 
   mcp-registry:
     name: Publish to the MCP Registry
-    needs: npm
+    needs: [release, npm]
     # The registry treats the highest version as the latest, and a prerelease
     # (0.5.0-rc.1) sorts above every 0.4.x, so prereleases are not published there.
-    if: ${{ !contains(github.ref_name, '-') }}
+    if: ${{ !contains(needs.release.outputs.tag, '-') }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
       id-token: write # login to the registry with GitHub OIDC
     env:
+      TAG: ${{ needs.release.outputs.tag }}
       MCP_PUBLISHER_VERSION: v1.8.26
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ env.TAG }}
           persist-credentials: false
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - name: Download mcp-publisher and verify its signature

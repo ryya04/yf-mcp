@@ -103,14 +103,20 @@ proposes updates weekly.
 
 ## Commits and pull requests
 
-- Use [Conventional Commits](https://www.conventionalcommits.org/): `fix(quote):`,
-  `feat:`, `docs:`, `test:`, `ci:`, `build:`, `chore:`. A change that gives existing
-  callers different output is `feat!:` or `fix!:` with a `BREAKING CHANGE:` line in
-  the body that says exactly what they will see.
+- The pull request title uses [Conventional Commits](https://www.conventionalcommits.org/):
+  `fix(quote): ...`, `feat: ...`, `docs:`, `test:`, `ci:`, `build:`, `chore:`. A
+  change that gives existing callers different output is `feat!:` or `fix!:`, and
+  the description says exactly what they will see. A check fails the pull request
+  until the title follows this.
+- Pull requests are squash-merged, so the title becomes the one commit on `main`, and
+  release-please turns it into the changelog line and the next version number:
+  `fix:` is a patch release, `feat:` too while the version is 0.x, and `!` a minor
+  one. Write the title for a reader of the changelog. `docs:`, `test:`, `ci:`,
+  `build:` and `chore:` don't appear in the changelog and don't cause a release.
+- Don't edit `CHANGELOG.md` or a version number by hand; release-please does both in
+  its release pull request (see [RELEASING.md](RELEASING.md)).
 - One logical change per commit. The body says why, in plain sentences.
-- Update `README.md` in the same pull request whenever behaviour changes, and add a
-  line to the top section of `CHANGELOG.md` (under **Breaking** if callers see
-  different output).
+- Update `README.md` in the same pull request whenever behaviour changes.
 - Match the code as it is: two-space indent, double quotes, small pure functions,
   and comments that say why rather than what.
 
