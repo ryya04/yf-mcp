@@ -2,7 +2,7 @@
   "manifest_version": "0.3",
   "name": "yf-mcp",
   "display_name": "Yahoo Finance (yf-mcp)",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "Read-only Yahoo Finance data: quotes, price history, fundamentals, options, screeners, news.",
   "long_description": "Gives Claude read-only access to Yahoo Finance through thirteen tools: quotes, symbol search, company summaries, price history, an interactive price chart, option chains, trending symbols, screeners, similar symbols, insights, statement figures over time, and return and risk figures computed from daily prices. Results are compact JSON, say when data is missing or cut, and errors say what to do next. Data comes from Yahoo Finance's public endpoints, may be delayed or missing, and is not investment advice. Not affiliated with Yahoo.",
   "author": {
