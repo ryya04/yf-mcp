@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import YahooFinance from "yahoo-finance2";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { quoteSummary_modules } from "yahoo-finance2/modules/quoteSummary";
 import {
   FundamentalsTimeSeries_Modules,
@@ -420,7 +421,9 @@ test("the server reports its version", async () => {
     capabilities: {},
     clientInfo: { name: "t", version: "0" },
   });
-  assert.equal(init.serverInfo.version, "0.4.0");
+  // Read, not written out: release-please changes it in every release.
+  const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(init.serverInfo.version, version);
 });
 
 test("screener maps screen to scrIds", async () => {
