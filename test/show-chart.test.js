@@ -79,6 +79,8 @@ test("showChart: the summary has the numbers and no rows; the rows go to the wid
     },
   );
   assert.match(value.note, /never say it is shown/);
+  // Not "prior close", which reads as yesterday's: on 6mo it is six months old.
+  assert.match(value.note, /start: close before first bar/);
   assert.equal(meta.v, PAYLOAD_VERSION);
   assert.deepEqual(meta.columns, ["t", "c", "v"]);
   assert.deepEqual(meta.rows[1], [sec("2026-12-10T14:30:00Z"), 104.1235, 1000]);
@@ -92,7 +94,7 @@ test("showChart: the summary has the numbers and no rows; the rows go to the wid
   assert.deepEqual(meta.summary, value);
 });
 
-test("showChart: the summary stays under 400 characters with every field and a long name", () => {
+test("showChart: the summary of a day with after-hours trading stays under 400 characters", () => {
   // One day with after-hours trading has the most fields and the longest
   // dates, and live prices carry more digits than the other fixtures do.
   const [start, end] = [new Date("2026-12-11T14:30:00Z"), new Date("2026-12-11T21:00:00Z")];
@@ -107,11 +109,12 @@ test("showChart: the summary stays under 400 characters with every field and a l
     tradingPeriods: { pre: [], post: [], regular: [[{ start, end }]] },
   };
   const quotes = [
-    bar("2026-12-11T14:30:00Z", 575.2100219726562),
-    bar("2026-12-11T20:55:00Z", 579.5599975585938),
+    // The regular session's 78 five-minute bars.
+    ...Array.from({ length: 78 }, (_, i) => bar(new Date(start.getTime() + i * 300_000).toISOString(), i ? 579.5599975585938 : 575.2100219726562)),
     bar("2026-12-11T22:00:00Z", 577.8538818359375),
   ];
   const { value } = shapeShowChart({ meta, quotes }, { symbol: "BRK-B", range: "1d", interval: "5m" });
+  assert.equal(value.bars, 78);
   assert.ok(value.afterHours, "the fixture has no after-hours price");
   const { text } = okResult(value).content[0];
   assert.ok(text.length < 400, `${text.length} characters: ${text}`);
