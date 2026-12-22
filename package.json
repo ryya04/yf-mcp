@@ -1,6 +1,6 @@
 {
   "name": "yf-mcp",
-  "version": "0.4.1",
+  "version": "0.4.2",
   "description": "MCP server with read-only Yahoo Finance data: quotes, history, fundamentals, options. Lean JSON results, actionable errors.",
   "keywords": [
     "mcp",
