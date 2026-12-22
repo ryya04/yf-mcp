@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
-import { createMcpHandler, UI_EXTENSION, UI_MIME_TYPE } from "../lib/server.js";
+import { createMcpHandler, okResult, UI_EXTENSION, UI_MIME_TYPE } from "../lib/server.js";
 import CHART_HTML from "../lib/ui/chart-html.js";
 import { PAYLOAD_VERSION as PAGE_PAYLOAD_VERSION } from "../ui/chart/data.js";
 import { CHART_META_KEY, CHART_RESOURCE_URI, MAX_BARS, THIN_ABOVE, PAYLOAD_VERSION, RANGE_NAMES, fetchFacts, fetchShowChart, resolveRange, shapeShowChart } from "../lib/show-chart.js";
@@ -90,6 +90,31 @@ test("showChart: the summary has the numbers and no rows; the rows go to the wid
   assert.deepEqual(meta.dividends, [{ t: sec("2026-12-10T14:30:00Z"), amount: 0.27 }]);
   assert.deepEqual(meta.splits, [{ t: sec("2026-12-11T14:30:00Z"), ratio: "4:1" }]);
   assert.deepEqual(meta.summary, value);
+});
+
+test("showChart: the summary stays under 400 characters with every field and a long name", () => {
+  // One day with after-hours trading has the most fields and the longest
+  // dates, and live prices carry more digits than the other fixtures do.
+  const [start, end] = [new Date("2026-12-11T14:30:00Z"), new Date("2026-12-11T21:00:00Z")];
+  const meta = {
+    symbol: "BRK-B",
+    longName: "Berkshire Hathaway Inc.",
+    currency: "USD",
+    instrumentType: "EQUITY",
+    exchangeTimezoneName: "America/New_York",
+    gmtoffset: -18000,
+    chartPreviousClose: 576.1699829101562,
+    tradingPeriods: { pre: [], post: [], regular: [[{ start, end }]] },
+  };
+  const quotes = [
+    bar("2026-12-11T14:30:00Z", 575.2100219726562),
+    bar("2026-12-11T20:55:00Z", 579.5599975585938),
+    bar("2026-12-11T22:00:00Z", 577.8538818359375),
+  ];
+  const { value } = shapeShowChart({ meta, quotes }, { symbol: "BRK-B", range: "1d", interval: "5m" });
+  assert.ok(value.afterHours, "the fixture has no after-hours price");
+  const { text } = okResult(value).content[0];
+  assert.ok(text.length < 400, `${text.length} characters: ${text}`);
 });
 
 test("showChart: 1d keeps the exchange's last trading day, measured from the close before it", () => {
